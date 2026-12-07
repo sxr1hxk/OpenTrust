@@ -1,4 +1,5 @@
 """OpenTrust HTTP API."""
+import hashlib
 import hmac
 import os
 from contextlib import asynccontextmanager
@@ -63,14 +64,16 @@ def _validate_production_config() -> None:
         raise RuntimeError("production API, read and admin keys must be distinct")
 
 
-def api_key(x_api_key: str | None = Header(default=None)) -> None:
+def api_key(x_api_key: str | None = Header(default=None)) -> str:
     expected = os.getenv("OPENTRUST_API_KEY")
     if not expected:
         if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").casefold() in {"1", "true", "yes"}:
-            return
+            return "development-bypass"
         raise HTTPException(status_code=503, detail="writes disabled: configure OPENTRUST_API_KEY")
     if not x_api_key or not hmac.compare_digest(x_api_key, expected):
         raise HTTPException(status_code=401, detail="invalid or missing API key")
+    fingerprint = hashlib.sha256(x_api_key.encode("utf-8")).hexdigest()[:16]
+    return f"key:{fingerprint}"
 
 
 def read_key(x_api_key: str | None = Header(default=None)) -> None:
@@ -130,19 +133,27 @@ def readiness(database: Store = Depends(get_store)):
     return {"status": "ready", "database": "ok"}
 
 
-@app.post("/v1/indicators", status_code=201, dependencies=[Depends(api_key)])
-def add(payload: IndicatorIn, database: Store = Depends(get_store)):
+@app.post("/v1/indicators", status_code=201)
+def add(
+    payload: IndicatorIn,
+    actor: str = Depends(api_key),
+    database: Store = Depends(get_store),
+):
     try:
         kind = payload.type.lower()
         value = normalize(kind, payload.value)
         return database.upsert(kind, value, payload.source, payload.confidence,
-                               payload.tags, payload.reference, payload.note)
+                               payload.tags, payload.reference, payload.note, actor=actor)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@app.post("/v1/indicators/batch", dependencies=[Depends(api_key)])
-def batch(items: list[IndicatorIn], database: Store = Depends(get_store)):
+@app.post("/v1/indicators/batch")
+def batch(
+    items: list[IndicatorIn],
+    actor: str = Depends(api_key),
+    database: Store = Depends(get_store),
+):
     if len(items) > 100:
         raise HTTPException(status_code=422, detail="batch limit is 100")
     results, errors = [], []
@@ -151,7 +162,7 @@ def batch(items: list[IndicatorIn], database: Store = Depends(get_store)):
             kind = item.type.lower()
             value = normalize(kind, item.value)
             results.append(database.upsert(kind, value, item.source, item.confidence,
-                                           item.tags, item.reference, item.note))
+                                           item.tags, item.reference, item.note, actor=actor))
         except ValueError as exc:
             errors.append({"index": index, "error": str(exc)})
     return {"accepted": len(results), "rejected": len(errors),
@@ -184,3 +195,9 @@ def lookup(kind: str, value: str, database: Store = Depends(get_store)):
 @app.get("/admin/stats", dependencies=[Depends(admin_key)])
 def stats(database: Store = Depends(get_store)):
     return {"indicators": database.count()}
+
+
+@app.get("/admin/audit", dependencies=[Depends(admin_key)])
+def audit(limit: int = Query(default=100, ge=1, le=500),
+          database: Store = Depends(get_store)):
+    return database.audit_log(limit)
