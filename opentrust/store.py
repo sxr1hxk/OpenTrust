@@ -151,7 +151,7 @@ class Store:
                         id INTEGER PRIMARY KEY,
                         name TEXT NOT NULL,
                         key_hash TEXT NOT NULL UNIQUE,
-                        role TEXT NOT NULL CHECK(role IN ('read','write','admin','feed')),
+                        role TEXT NOT NULL CHECK(role IN ('read','write','read_write','admin','feed')),
                         source TEXT,
                         created_at TEXT NOT NULL,
                         revoked_at TEXT,
@@ -382,7 +382,7 @@ class Store:
         source: str | None = None,
         actor: str = "unknown",
     ) -> dict:
-        if role not in {"read", "write", "admin", "feed"}:
+        if role not in {"read", "write", "read_write", "admin", "feed"}:
             raise ValueError("unsupported API key role")
         if role == "feed" and not source:
             raise ValueError("feed API keys require a source ID")
