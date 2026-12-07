@@ -29,6 +29,10 @@ uvicorn opentrust.api:app --reload
 
 Open http://127.0.0.1:8000/docs. For isolated local experiments only, set `OPENTRUST_ALLOW_INSECURE_WRITES=true` to permit writes without a key. Never enable this on a network-accessible deployment.
 
+## Production deployment (single-node)
+
+A hardened single-node Docker Compose baseline is provided. Copy `.env.example` to `.env`, replace all three example values with independently generated secrets, then run `docker compose up --build -d`. The service binds only to loopback (`127.0.0.1`) so a host-level TLS reverse proxy can front it. The container uses a non-root user, read-only root filesystem, dropped Linux capabilities, a persistent named SQLite volume, and a health check. Back up the named volume and test restores; do not run multiple replicas against SQLite. Do not expose port 8000 directly to the internet.
+
 ## Production mode
 
 Set `OPENTRUST_ENV=production`. Startup fails closed unless `OPENTRUST_API_KEY`, `OPENTRUST_READ_API_KEY`, and `OPENTRUST_ADMIN_KEY` are each independently generated, distinct, and at least 32 characters. The insecure write bypass is forbidden. Swagger, ReDoc and OpenAPI endpoints are disabled in production. Use a managed secret store; never commit secrets or bake them into images.
