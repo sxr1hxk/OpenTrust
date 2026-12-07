@@ -40,6 +40,23 @@ def get_store(request: Request) -> Store:
     return request.app.state.store
 
 
+def _production() -> bool:
+    return os.getenv("OPENTRUST_ENV", "development").strip().casefold() == "production"
+
+
+def _validate_production_config() -> None:
+    if not _production():
+        return
+    if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").casefold() in {"1", "true", "yes"}:
+        raise RuntimeError("OPENTRUST_ALLOW_INSECURE_WRITES is forbidden in production")
+    names = ("OPENTRUST_API_KEY", "OPENTRUST_READ_API_KEY", "OPENTRUST_ADMIN_KEY")
+    values = [os.getenv(name, "") for name in names]
+    if any(len(value) < 32 for value in values):
+        raise RuntimeError("production requires API, read and admin keys of at least 32 characters")
+    if len(set(values)) != len(values):
+        raise RuntimeError("production API, read and admin keys must be distinct")
+
+
 def api_key(x_api_key: str | None = Header(default=None)) -> None:
     expected = os.getenv("OPENTRUST_API_KEY")
     if not expected:
@@ -50,6 +67,14 @@ def api_key(x_api_key: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=401, detail="invalid or missing API key")
 
 
+def read_key(x_api_key: str | None = Header(default=None)) -> None:
+    expected = os.getenv("OPENTRUST_READ_API_KEY")
+    if not expected and not _production():
+        return
+    if not expected or not x_api_key or not hmac.compare_digest(x_api_key, expected):
+        raise HTTPException(status_code=401, detail="invalid or missing read API key")
+
+
 def admin_key(x_admin_key: str | None = Header(default=None)) -> None:
     expected = os.getenv("OPENTRUST_ADMIN_KEY")
     if not expected or not x_admin_key or not hmac.compare_digest(x_admin_key, expected):
@@ -58,6 +83,7 @@ def admin_key(x_admin_key: str | None = Header(default=None)) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _validate_production_config()
     database = Store()
     app.state.store = database
     try:
@@ -66,9 +92,22 @@ async def lifespan(app: FastAPI):
         database.close()
 
 
+_docs_enabled = not _production()
 app = FastAPI(title="OpenTrust API", version="0.1.0",
               description="Evidence-first threat intelligence; scores are triage signals.",
-              lifespan=lifespan)
+              lifespan=lifespan, docs_url="/docs" if _docs_enabled else None,
+              redoc_url="/redoc" if _docs_enabled else None,
+              openapi_url="/openapi.json" if _docs_enabled else None)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 @app.get("/healthz")
@@ -104,7 +143,7 @@ def batch(items: list[IndicatorIn], database: Store = Depends(get_store)):
             "results": results, "errors": errors}
 
 
-@app.get("/v1/indicators")
+@app.get("/v1/indicators", dependencies=[Depends(read_key)])
 def listing(kind: str | None = None, limit: int = Query(default=50, ge=1, le=200),
             database: Store = Depends(get_store)):
     if kind is not None:
@@ -114,7 +153,7 @@ def listing(kind: str | None = None, limit: int = Query(default=50, ge=1, le=200
     return {"items": database.list(kind, limit), "limit": limit}
 
 
-@app.get("/v1/indicators/{kind}/{value:path}")
+@app.get("/v1/indicators/{kind}/{value:path}", dependencies=[Depends(read_key)])
 def lookup(kind: str, value: str, database: Store = Depends(get_store)):
     try:
         canonical = normalize(kind, value)

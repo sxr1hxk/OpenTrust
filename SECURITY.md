@@ -6,8 +6,12 @@ Include affected version/commit, impact, reproduction steps and mitigation. Do n
 
 ## Deployment
 
+- Set `OPENTRUST_ENV=production` and three independent secrets of at least 32 characters: `OPENTRUST_API_KEY`, `OPENTRUST_READ_API_KEY`, and `OPENTRUST_ADMIN_KEY`.
+- Never enable `OPENTRUST_ALLOW_INSECURE_WRITES` in production.
+- Production mode disables Swagger, ReDoc and OpenAPI endpoints.
+
 - Set strong, separate API and admin keys.
 - Put the service behind TLS and an authenticated reverse proxy.
 - Restrict network access and back up the database.
 - Treat indicator values, notes and references as potentially sensitive.
-- The current SQLite release is not a hardened multi-tenant deployment.
+- The current SQLite release is not a hardened multi-tenant deployment. It has no built-in rate limiting, per-source feed credentials, migration framework, tenant model, retention/deletion controls, tamper-evident audit export, or automated backup/restore.

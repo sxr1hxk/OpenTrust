@@ -11,7 +11,8 @@ OpenTrust is an early-stage, open-source threat-intelligence service that collec
 - REST API for indicator submission, lookup, listing and bounded batch ingestion.
 - SQLite persistence, evidence history and explainable triage.
 - Domain, URL, IP, email and SHA-256 normalization.
-- Fail-closed write authentication by default.
+- Fail-closed write authentication by default; production mode requires separate read, write and admin secrets.
+- Security response headers, non-cacheable responses and disabled interactive API docs in production mode.
 - Operator-configured trusted-source allowlist; client labels alone do not receive trust weighting.
 - CLI, Docker, OpenAPI docs and CI on Python 3.11/3.12.
 
@@ -28,6 +29,12 @@ uvicorn opentrust.api:app --reload
 ```
 
 Open http://127.0.0.1:8000/docs. For isolated local experiments only, set `OPENTRUST_ALLOW_INSECURE_WRITES=true` to permit writes without a key. Never enable this on a network-accessible deployment.
+
+## Production mode
+
+Set `OPENTRUST_ENV=production`. Startup fails closed unless `OPENTRUST_API_KEY`, `OPENTRUST_READ_API_KEY`, and `OPENTRUST_ADMIN_KEY` are each independently generated, distinct, and at least 32 characters. The insecure write bypass is forbidden. Swagger, ReDoc and OpenAPI endpoints are disabled in production. Use a managed secret store; never commit secrets or bake them into images.
+
+This does not replace TLS, a rate-limiting reverse proxy/API gateway, network isolation, monitoring, tested backups and restore drills. The service remains single-node SQLite and is not yet a hardened multi-tenant platform.
 
 ## CLI
 
@@ -54,7 +61,9 @@ Set `OPENTRUST_URL` and `OPENTRUST_API_KEY` to target a remote API.
 ## Configuration
 
 - `OPENTRUST_DATABASE`: SQLite path (default `./opentrust.db`).
-- `OPENTRUST_API_KEY`: required for write routes by default.
+- `OPENTRUST_API_KEY`: write key; required in production.
+- `OPENTRUST_READ_API_KEY`: read key; required in production.
+- `OPENTRUST_ENV=production`: enables strict startup checks and disables interactive API documentation.
 - `OPENTRUST_ALLOW_INSECURE_WRITES=true`: local-only development bypass; never use in deployment.
 - `OPENTRUST_ADMIN_KEY`: separate admin key.
 - `OPENTRUST_TRUSTED_SOURCES`: comma-separated operator-configured trusted source IDs. Only configure IDs whose identity is authenticated independently of the client-supplied label.
@@ -77,6 +86,6 @@ See [architecture](docs/architecture.md), [scoring](docs/scoring.md), [contribut
 
 ## Production note
 
-This is a single-node SQLite early-development service, not a hardened multi-tenant product. Deploy behind TLS and an authenticated gateway, use managed secrets, network restrictions, backups and rate limiting. Do not expose an unconfigured instance publicly.
+This remains an early-development, single-node SQLite service. It has no PostgreSQL HA, migration framework, tenant isolation, per-user RBAC, per-source feed credentials, built-in rate limiting, retention controls, audit-log export, or verified backup/restore automation. Production mode adds application-level guardrails but is not a security certification. Deploy behind TLS, an authenticated and rate-limiting gateway, network restrictions, managed secrets, monitoring, and tested backups.
 
 MIT license.

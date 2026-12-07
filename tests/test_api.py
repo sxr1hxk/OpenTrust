@@ -9,6 +9,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENTRUST_DATABASE", str(tmp_path / "api.db"))
     monkeypatch.delenv("OPENTRUST_API_KEY", raising=False)
     monkeypatch.delenv("OPENTRUST_ADMIN_KEY", raising=False)
+    monkeypatch.delenv("OPENTRUST_READ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENTRUST_ENV", raising=False)
     monkeypatch.setenv("OPENTRUST_ALLOW_INSECURE_WRITES", "true")
     with TestClient(app) as test_client:
         yield test_client
@@ -18,6 +20,30 @@ def test_health(client):
     response = client.get("/healthz")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_read_key_is_enforced_when_configured(client, monkeypatch):
+    monkeypatch.setenv("OPENTRUST_READ_API_KEY", "read-secret")
+    assert client.get("/v1/indicators").status_code == 401
+    assert client.get("/v1/indicators", headers={"x-api-key": "read-secret"}).status_code == 200
+
+
+def test_production_configuration_fails_closed(client, monkeypatch):
+    from opentrust.api import _validate_production_config
+    monkeypatch.setenv("OPENTRUST_ENV", "production")
+    monkeypatch.setenv("OPENTRUST_API_KEY", "a" * 40)
+    monkeypatch.setenv("OPENTRUST_READ_API_KEY", "b" * 40)
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c" * 40)
+    _validate_production_config()
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "b" * 40)
+    with pytest.raises(RuntimeError, match="distinct"):
+        _validate_production_config()
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c" * 40)
+    monkeypatch.setenv("OPENTRUST_ALLOW_INSECURE_WRITES", "true")
+    with pytest.raises(RuntimeError, match="forbidden"):
+        _validate_production_config()
 
 
 def test_writes_fail_closed_without_key_or_explicit_dev_override(client, monkeypatch):
