@@ -8,9 +8,11 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .normalization import normalize
+from .ratelimit import RateLimiter
 from .store import Store
 
 
@@ -177,6 +179,7 @@ def admin_key(x_admin_key: str | None = Header(default=None)) -> None:
 async def lifespan(app: FastAPI):
     _validate_production_config()
     _feed_keys()
+    app.state.rate_limiter = RateLimiter.from_env()
     database = Store()
     app.state.store = database
     try:
@@ -195,7 +198,18 @@ app = FastAPI(title="OpenTrust API", version="0.1.0",
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    response = await call_next(request)
+    response = None
+    if request.url.path not in {"/healthz", "/readyz"}:
+        client_id = request.client.host if request.client else "unknown"
+        retry_after = request.app.state.rate_limiter.check(client_id)
+        if retry_after is not None:
+            response = JSONResponse(
+                status_code=429,
+                content={"detail": "rate limit exceeded"},
+                headers={"Retry-After": str(retry_after)},
+            )
+    if response is None:
+        response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
