@@ -12,7 +12,7 @@ def score(evidence: list[dict], trusted_sources: Iterable[str] = ()) -> dict:
         source = str(item.get("source", "unknown")).strip()
         tags = {str(tag).casefold() for tag in item.get("tags", [])}
         contribution = 20 * confidence
-        if source.casefold() in trusted:
+        if item.get("source_verified") and source.casefold() in trusted:
             contribution *= 1.25
             reasons.append(f"Evidence reported by configured trusted source: {source}")
         if tags & {"phishing", "malware", "credential-theft", "fraud"}:
