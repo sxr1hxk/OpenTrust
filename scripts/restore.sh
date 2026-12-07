@@ -17,9 +17,11 @@ docker compose run --rm --no-deps \
   -v "$backup_path:/restore/backup.db:ro" \
   --entrypoint python opentrust -c '
 import os
+import shutil
 import sqlite3
 
-source = sqlite3.connect("file:/restore/backup.db?mode=ro", uri=True)
+shutil.copyfile("/restore/backup.db", "/tmp/opentrust-restore.db")
+source = sqlite3.connect("/tmp/opentrust-restore.db")
 try:
     integrity = source.execute("PRAGMA integrity_check").fetchone()[0]
     version = source.execute("PRAGMA user_version").fetchone()[0]
