@@ -397,7 +397,7 @@ def test_schema_v4_migrates_managed_api_key_table(tmp_path):
             "SELECT name FROM sqlite_master WHERE type='table' AND name='api_keys'"
         ).fetchone() is not None
         triggers = {
-            row["name"]
+            row[0]
             for row in db.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='api_keys'"
             ).fetchall()
