@@ -104,6 +104,20 @@ class Store:
                     )
                 """)
                 db.execute("""
+                    CREATE TRIGGER IF NOT EXISTS evidence_no_update
+                    BEFORE UPDATE ON evidence
+                    BEGIN
+                        SELECT RAISE(ABORT, 'evidence records are append-only');
+                    END
+                """)
+                db.execute("""
+                    CREATE TRIGGER IF NOT EXISTS evidence_no_delete
+                    BEFORE DELETE ON evidence
+                    BEGIN
+                        SELECT RAISE(ABORT, 'evidence records are append-only');
+                    END
+                """)
+                db.execute("""
                     CREATE TRIGGER IF NOT EXISTS audit_events_no_update
                     BEFORE UPDATE ON audit_events
                     BEGIN
@@ -118,6 +132,23 @@ class Store:
                     END
                 """)
                 db.execute("PRAGMA user_version=2")
+
+    @staticmethod
+    def _evidence_digest(row: sqlite3.Row) -> str:
+        evidence = {
+            "indicator_id": row["indicator_id"],
+            "source": row["source"],
+            "confidence": row["confidence"],
+            "tags": json.loads(row["tags"]),
+            "reference": row["reference"],
+            "note": row["note"],
+            "observed_at": row["observed_at"],
+            "created_at": row["created_at"],
+        }
+        canonical = json.dumps(
+            evidence, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _event_payload(
@@ -166,8 +197,8 @@ class Store:
     def verify_audit_chain(self) -> dict:
         with self.connect() as db:
             rows = db.execute("SELECT * FROM audit_events ORDER BY id").fetchall()
-        previous_hash = "0" * 64
-        for checked, row in enumerate(rows, start=1):
+            previous_hash = "0" * 64
+            for checked, row in enumerate(rows, start=1):
             if row["previous_hash"] != previous_hash:
                 return {
                     "valid": False,
@@ -232,6 +263,9 @@ class Store:
             assessment = self._score(self._evidence(db, row["id"]))
             db.execute("UPDATE indicators SET score=?,level=?,updated_at=? WHERE id=?",
                        (assessment["score"], assessment["level"], stamp, row["id"]))
+            evidence_row = db.execute(
+                "SELECT * FROM evidence WHERE id=?", (evidence_cursor.lastrowid,)
+            ).fetchone()
             self._append_audit_event(
                 db,
                 "indicator.evidence_added",
@@ -242,6 +276,7 @@ class Store:
                     "evidence_id": evidence_cursor.lastrowid,
                     "type": kind,
                     "value_sha256": hashlib.sha256(value.encode("utf-8")).hexdigest(),
+                    "evidence_sha256": self._evidence_digest(evidence_row),
                 },
             )
             return self._get_row(db, kind, value)
