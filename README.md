@@ -201,6 +201,18 @@ OpenTrust includes application and container-level security controls:
 - API key comparisons use constant-time comparison.
 - Admins can create named `read`, `write`, `admin`, and source-bound `feed` keys through `/admin/api-keys`. Secrets are returned only at creation, stored as SHA-256 hashes, and can be revoked immediately. Key creation and revocation are audit logged.
   - `read`: query indicators only; `write`: query and submit indicators; `admin`: read, write, and administer; `feed`: submit indicators only, bound to its configured source ID.
+
+Create a managed source-bound feed key (the response contains the secret exactly once):
+
+```bash
+curl -fsS -X POST "$OPENTRUST_URL/admin/api-keys" \
+  -H "X-Admin-Key: $OPENTRUST_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"vendor-a","role":"feed","source":"vendor-a"}'
+```
+
+Store the returned `api_key` in a secrets manager. Use `GET /admin/api-keys` to review metadata and `DELETE /admin/api-keys/{key_id}` to revoke a key.
+
 - A bounded, thread-safe in-process sliding-window limiter returns HTTP 429 with `Retry-After`; health and readiness checks are exempt. The Nginx example adds an edge limit as a second layer.
 - An admin-protected `/metrics` endpoint exposes Prometheus-format HTTP request counts and latency totals. Counters are in memory and reset on process restart; scrape each worker separately or use shared telemetry for multi-instance deployments.
 - Request models reject unexpected fields and apply input size and batch limits.
