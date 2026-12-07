@@ -1,16 +1,85 @@
 from fastapi.testclient import TestClient
+import pytest
+
 from opentrust.api import app
 
-def test_health():
-    with TestClient(app) as client:
-        r=client.get("/healthz")
-        assert r.status_code==200 and r.json()["status"]=="ok"
 
-def test_write_key(monkeypatch):
-    monkeypatch.setenv("OPENTRUST_API_KEY","secret")
-    with TestClient(app) as client:
-        data={"type":"domain","value":"api-test.invalid","source":"test"}
-        assert client.post("/v1/indicators",json=data).status_code==401
-        r=client.post("/v1/indicators",json=data,headers={"x-api-key":"secret"})
-        assert r.status_code==201
-        assert r.json()["evidence"][0]["source"]=="test"
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENTRUST_DATABASE", str(tmp_path / "api.db"))
+    monkeypatch.delenv("OPENTRUST_API_KEY", raising=False)
+    monkeypatch.delenv("OPENTRUST_ADMIN_KEY", raising=False)
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_health(client):
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+def test_write_key_is_enforced_when_configured(client, monkeypatch):
+    monkeypatch.setenv("OPENTRUST_API_KEY", "secret")
+    data = {"type": "domain", "value": "api-test.invalid", "source": "test"}
+    assert client.post("/v1/indicators", json=data).status_code == 401
+    response = client.post("/v1/indicators", json=data, headers={"x-api-key": "secret"})
+    assert response.status_code == 201
+    assert response.json()["evidence"][0]["source"] == "test"
+
+
+def test_invalid_payload_is_rejected(client):
+    response = client.post(
+        "/v1/indicators",
+        json={"type": "domain", "value": "bad..domain", "source": "test"},
+    )
+    assert response.status_code == 422
+
+
+def test_blank_source_is_rejected(client):
+    response = client.post(
+        "/v1/indicators",
+        json={"type": "domain", "value": "example.com", "source": "  "},
+    )
+    assert response.status_code == 422
+
+
+def test_batch_returns_partial_success(client):
+    response = client.post("/v1/indicators/batch", json=[
+        {"type": "domain", "value": "good.invalid", "source": "test"},
+        {"type": "domain", "value": "bad..invalid", "source": "test"},
+    ])
+    assert response.status_code == 200
+    assert response.json()["accepted"] == 1
+    assert response.json()["rejected"] == 1
+    assert response.json()["errors"][0]["index"] == 1
+
+
+def test_batch_limit_is_enforced(client):
+    items = [
+        {"type": "domain", "value": f"host-{i}.invalid", "source": "test"}
+        for i in range(101)
+    ]
+    assert client.post("/v1/indicators/batch", json=items).status_code == 422
+
+
+def test_lookup_and_list(client):
+    client.post("/v1/indicators", json={
+        "type": "domain", "value": "Example.COM", "source": "test",
+    })
+    assert client.get("/v1/indicators/domain/example.com").status_code == 200
+    listing = client.get("/v1/indicators?kind=domain")
+    assert listing.status_code == 200
+    assert len(listing.json()["items"]) == 1
+
+
+def test_missing_indicator_returns_404(client):
+    assert client.get("/v1/indicators/domain/missing.invalid").status_code == 404
+
+
+def test_admin_stats_requires_admin_key(client, monkeypatch):
+    assert client.get("/admin/stats").status_code == 403
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "admin-secret")
+    response = client.get("/admin/stats", headers={"x-admin-key": "admin-secret"})
+    assert response.status_code == 200
+    assert response.json() == {"indicators": 0}

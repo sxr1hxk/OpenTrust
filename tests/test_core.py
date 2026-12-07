@@ -1,21 +1,81 @@
 import pytest
+
 from opentrust.normalization import normalize
 from opentrust.scoring import score
 from opentrust.store import Store
 
-def test_domain(): assert normalize("domain","ExAmPle.COM.")=="example.com"
-def test_ip():
-    assert normalize("ipv4","127.0.0.1")=="127.0.0.1"
-    with pytest.raises(ValueError): normalize("ipv4","not-ip")
-def test_url_credentials_rejected():
-    with pytest.raises(ValueError): normalize("url","https://u:p@example.com/")
-def test_sha256(): assert normalize("sha256","A"*64)=="a"*64
-def test_score_explains():
-    r=score([{"confidence":.8,"source":"trusted-feed","tags":["phishing"]}])
-    assert r["score"]>0 and any("high-risk" in x for x in r["reasons"])
-    assert "triage only" in r["reasons"][-1]
-def test_evidence_is_appended(tmp_path):
-    s=Store(str(tmp_path/"test.db"))
-    a=s.upsert("domain","example.com","manual",.4,[])
-    b=s.upsert("domain","example.com","feed",.8,["phishing"])
-    assert a["id"]==b["id"] and len(b["evidence"])==2
+
+@pytest.mark.parametrize(
+    ("kind", "value", "expected"),
+    [
+        ("domain", "ExAmPle.COM.", "example.com"),
+        ("domain", "bücher.example", "xn--bcher-kva.example"),
+        ("ipv4", "127.0.0.1", "127.0.0.1"),
+        ("ipv6", "2001:0db8::1", "2001:db8::1"),
+        ("url", "HTTPS://Example.COM:443/path#fragment", "https://example.com/path"),
+        ("url", "http://[2001:db8::1]:8080", "http://[2001:db8::1]:8080/"),
+        ("email", "User@EXAMPLE.COM", "User@example.com"),
+        ("sha256", "A" * 64, "a" * 64),
+    ],
+)
+def test_normalization(kind, value, expected):
+    assert normalize(kind, value) == expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "value"),
+    [
+        ("domain", ""), ("domain", "-bad.example"), ("domain", "bad..example"),
+        ("ipv4", "not-ip"), ("ipv4", "::1"), ("ipv6", "127.0.0.1"),
+        ("url", "javascript:alert(1)"), ("url", "https://user:pass@example.com"),
+        ("url", "https://example.com:99999"), ("email", "not-an-email"),
+        ("sha256", "abc"), ("unknown", "value"),
+    ],
+)
+def test_invalid_indicators_are_rejected(kind, value):
+    with pytest.raises(ValueError):
+        normalize(kind, value)
+
+
+def test_control_characters_are_rejected():
+    with pytest.raises(ValueError):
+        normalize("domain", "example.com\n")
+
+
+def test_score_explains_triage_not_verdict():
+    result = score([{"confidence": 0.8, "source": "trusted-feed", "tags": ["phishing"]}])
+    assert result["score"] > 0
+    assert any("high-risk" in reason for reason in result["reasons"])
+    assert "triage only" in result["reasons"][-1]
+
+
+def test_empty_score_is_low_and_explained():
+    result = score([])
+    assert result["score"] == 0
+    assert result["level"] == "low"
+    assert "No evidence recorded" in result["reasons"]
+
+
+def test_evidence_is_appended_and_indicator_is_deduplicated(tmp_path):
+    store = Store(str(tmp_path / "test.db"))
+    first = store.upsert("domain", "example.com", "manual", 0.4, [])
+    second = store.upsert("domain", "example.com", "feed", 0.8, ["phishing"])
+    assert first["id"] == second["id"]
+    assert len(second["evidence"]) == 2
+    assert store.count() == 1
+
+
+def test_memory_database_persists_across_operations():
+    store = Store(":memory:")
+    store.upsert("domain", "example.com", "test", 0.5, [])
+    assert store.get("domain", "example.com") is not None
+    assert store.count() == 1
+    store.close()
+
+
+def test_store_uses_parameterized_values(tmp_path):
+    store = Store(str(tmp_path / "test.db"))
+    value = "example.com' OR 1=1 --"
+    store.upsert("domain", value, "test", 0.5, [])
+    assert store.get("domain", value)["value"] == value
+    assert store.count() == 1
