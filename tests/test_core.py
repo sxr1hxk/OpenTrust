@@ -264,6 +264,10 @@ def test_v2_audit_rows_upgrade_as_chain_valid_but_unbound(tmp_path):
             "UPDATE audit_events SET details=?,event_hash=? WHERE id=1",
             (details_json, event_hash),
         )
+        db.execute("""
+            CREATE TRIGGER audit_events_no_update BEFORE UPDATE ON audit_events
+            BEGIN SELECT RAISE(ABORT, 'audit events are append-only'); END
+        """)
         db.execute("PRAGMA user_version=2")
 
     migrated = Store(str(path))
