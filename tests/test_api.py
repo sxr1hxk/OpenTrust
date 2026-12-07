@@ -22,6 +22,7 @@ def test_health(client):
     assert response.json()["status"] == "ok"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["cache-control"] == "no-store"
+    assert client.get("/readyz").json() == {"status": "ready", "database": "ok"}
 
 
 def test_read_key_is_enforced_when_configured(client, monkeypatch):
@@ -40,6 +41,9 @@ def test_production_configuration_fails_closed(client, monkeypatch):
     _validate_production_config()
     monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "b" * 40)
     with pytest.raises(RuntimeError, match="distinct"):
+        _validate_production_config()
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", " " + "d" * 40)
+    with pytest.raises(RuntimeError, match="32 characters"):
         _validate_production_config()
     monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c" * 40)
     monkeypatch.setenv("OPENTRUST_ALLOW_INSECURE_WRITES", "true")
@@ -116,6 +120,14 @@ def test_url_indicator_lookup_accepts_slashes(client):
     )
     assert response.status_code == 200
     assert response.json()["value"] == "https://example.com/path"
+
+
+def test_lookup_normalizes_indicator_type_whitespace(client):
+    client.post("/v1/indicators", json={
+        "type": "domain", "value": "example.com", "source": "test",
+    })
+    response = client.get("/v1/indicators/%20DOMAIN%20/example.com")
+    assert response.status_code == 200
 
 
 def test_missing_indicator_returns_404(client):

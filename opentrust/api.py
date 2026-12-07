@@ -51,7 +51,7 @@ def _validate_production_config() -> None:
         raise RuntimeError("OPENTRUST_ALLOW_INSECURE_WRITES is forbidden in production")
     names = ("OPENTRUST_API_KEY", "OPENTRUST_READ_API_KEY", "OPENTRUST_ADMIN_KEY")
     values = [os.getenv(name, "") for name in names]
-    if any(len(value) < 32 for value in values):
+    if any(len(value) < 32 or value.strip() != value or any(char.isspace() for char in value) for value in values):
         raise RuntimeError("production requires API, read and admin keys of at least 32 characters")
     if len(set(values)) != len(values):
         raise RuntimeError("production API, read and admin keys must be distinct")
@@ -115,6 +115,15 @@ def health():
     return {"status": "ok", "service": "opentrust", "version": "0.1.0"}
 
 
+@app.get("/readyz")
+def readiness(database: Store = Depends(get_store)):
+    try:
+        database.ping()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="database unavailable") from exc
+    return {"status": "ready", "database": "ok"}
+
+
 @app.post("/v1/indicators", status_code=201, dependencies=[Depends(api_key)])
 def add(payload: IndicatorIn, database: Store = Depends(get_store)):
     try:
@@ -155,6 +164,7 @@ def listing(kind: str | None = None, limit: int = Query(default=50, ge=1, le=200
 
 @app.get("/v1/indicators/{kind}/{value:path}", dependencies=[Depends(read_key)])
 def lookup(kind: str, value: str, database: Store = Depends(get_store)):
+    kind = kind.strip().lower()
     try:
         canonical = normalize(kind, value)
     except ValueError as exc:

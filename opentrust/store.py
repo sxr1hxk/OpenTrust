@@ -21,7 +21,7 @@ class Store:
         requested_path = path or os.getenv("OPENTRUST_DATABASE", "./opentrust.db")
         self._uri = requested_path == ":memory:"
         self.path = (f"file:opentrust-{uuid4().hex}?mode=memory&cache=shared"
-                     if self._uri else requested_path)
+                     if self._uri else str(Path(requested_path).expanduser()))
         self._keeper = (sqlite3.connect(self.path, uri=True, check_same_thread=False)
                         if self._uri else None)
         if not self._uri:
@@ -44,6 +44,10 @@ class Store:
             raise
         finally:
             db.close()
+
+    def ping(self) -> None:
+        with self.connect() as db:
+            db.execute("SELECT 1").fetchone()
 
     def close(self) -> None:
         if self._keeper is not None:

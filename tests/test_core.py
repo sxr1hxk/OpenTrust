@@ -91,3 +91,12 @@ def test_store_never_trusts_unverified_source_labels(tmp_path, monkeypatch):
     result = store.upsert("domain", "example.com", "VERIFIED-FEED", 0.8, [])
     assert not any("trusted source" in reason for reason in result["assessment"]["reasons"])
     store.close()
+
+
+def test_store_expands_home_directory_path(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    store = Store("~/opentrust-test.db")
+    assert (home / "opentrust-test.db").exists()
+    store.close()
