@@ -2,7 +2,7 @@
 
 **Open-source, explainable threat-intelligence infrastructure.**
 
-OpenTrust collects, normalizes and investigates security indicators while preserving evidence provenance.
+OpenTrust is an early-stage, open-source threat-intelligence service that collects and normalizes security indicators, preserves evidence history, and provides explainable triage through an API and CLI.
 
 > **Status:** 0.1.0 early development. Scores are triage signals, not proof of malicious activity. Never use them as the sole basis for blocking or accusing anyone.
 
