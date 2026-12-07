@@ -67,7 +67,7 @@ Applications and analysts can submit, list, and look up indicators using the RES
 
 ### 5. Store data and support recovery
 
-The current implementation uses SQLite. It includes a persistent database, readiness checks, scripts for consistent backup/restore, and schema-v4 authenticated feed provenance, append-only evidence, and a hash-chained audit trail.
+The current implementation uses SQLite. It includes a persistent database, readiness checks, scripts for consistent backup/restore, and schema-v5 managed role-scoped API keys, schema-v4 authenticated feed provenance, append-only evidence, and a hash-chained audit trail.
 
 ## What OpenTrust does not do
 
@@ -185,6 +185,9 @@ Use `opentrust --help` and the relevant subcommand's `--help` to see the options
 | `GET` | `/admin/audit/checkpoint` | Export a signed HMAC audit-chain checkpoint |
 | `POST` | `/admin/audit/checkpoint/verify` | Verify a signed checkpoint against the current database |
 | `GET` | `/metrics` | Admin-only Prometheus request counters and latency totals |
+| `POST` | `/admin/api-keys` | Create a named role-scoped API key (secret returned once) |
+| `GET` | `/admin/api-keys` | List API key metadata without secret hashes |
+| `DELETE` | `/admin/api-keys/{key_id}` | Revoke a managed API key |
 
 Write requests require authentication by default. In production, read and admin access use separate keys. The exact request and response schemas are defined by the API code; interactive API documentation is disabled in production mode.
 
@@ -193,9 +196,10 @@ Write requests require authentication by default. In production, read and admin 
 OpenTrust includes application and container-level security controls:
 
 - Write access fails closed when a write key is not configured, unless the explicit local-development bypass is enabled.
-- Production mode requires separate write, read, admin, and audit-signing secrets.
+- Production mode requires separate write, read, admin, and audit-signing secrets. The admin key bootstraps managed API-key creation.
 - Production secrets must be distinct, sufficiently long, non-placeholder, and high-diversity. The audit-signing key must be stored separately from database backups.
 - API key comparisons use constant-time comparison.
+- Admins can create named `read`, `write`, `admin`, and source-bound `feed` keys through `/admin/api-keys`. Secrets are returned only at creation, stored as SHA-256 hashes, and can be revoked immediately. Key creation and revocation are audit logged.
 - A bounded, thread-safe in-process sliding-window limiter returns HTTP 429 with `Retry-After`; health and readiness checks are exempt. The Nginx example adds an edge limit as a second layer.
 - An admin-protected `/metrics` endpoint exposes Prometheus-format HTTP request counts and latency totals. Counters are in memory and reset on process restart; scrape each worker separately or use shared telemetry for multi-instance deployments.
 - Request models reject unexpected fields and apply input size and batch limits.
@@ -303,7 +307,8 @@ Areas for future development include:
 
 - PostgreSQL support and a robust database migration framework.
 - Multi-user authentication, role-based access control (RBAC), and tenant isolation.
-- Scheduled threat-feed ingestion, feed-key lifecycle management, and additional feed adapters.
+- Scheduled threat-feed ingestion and additional feed adapters.
+- Tenant isolation and per-tenant authorization.
 - Shared/distributed rate-limit state for multi-worker and multi-instance deployments.
 - More enrichment sources, STIX/MISP interoperability, and relationship/correlation views.
 - Indicator expiration, retention policies, and lifecycle management.
