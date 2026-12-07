@@ -199,24 +199,46 @@ class Store:
             rows = db.execute("SELECT * FROM audit_events ORDER BY id").fetchall()
             previous_hash = "0" * 64
             for checked, row in enumerate(rows, start=1):
-            if row["previous_hash"] != previous_hash:
-                return {
-                    "valid": False,
-                    "checked": checked - 1,
-                    "failed_event_id": row["id"],
-                }
-            payload = self._event_payload(
-                row["occurred_at"], row["event_type"], row["actor"], row["object_type"],
-                row["object_id"], row["details"], row["previous_hash"],
-            )
-            expected_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-            if row["event_hash"] != expected_hash:
-                return {
-                    "valid": False,
-                    "checked": row["id"],
-                    "failed_event_id": row["id"],
-                }
-            previous_hash = row["event_hash"]
+                if row["previous_hash"] != previous_hash:
+                    return {
+                        "valid": False,
+                        "checked": checked - 1,
+                        "failed_event_id": row["id"],
+                    }
+                payload = self._event_payload(
+                    row["occurred_at"], row["event_type"], row["actor"], row["object_type"],
+                    row["object_id"], row["details"], row["previous_hash"],
+                )
+                expected_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+                if row["event_hash"] != expected_hash:
+                    return {
+                        "valid": False,
+                        "checked": checked,
+                        "failed_event_id": row["id"],
+                    }
+                if row["event_type"] == "indicator.evidence_added":
+                    details = json.loads(row["details"])
+                    evidence = db.execute(
+                        "SELECT * FROM evidence WHERE id=?", (details["evidence_id"],)
+                    ).fetchone()
+                    indicator = db.execute(
+                        "SELECT type,value FROM indicators WHERE id=?", (row["object_id"],)
+                    ).fetchone()
+                    if (
+                        evidence is None
+                        or indicator is None
+                        or evidence["indicator_id"] != row["object_id"]
+                        or self._evidence_digest(evidence) != details["evidence_sha256"]
+                        or indicator["type"] != details["type"]
+                        or hashlib.sha256(indicator["value"].encode("utf-8")).hexdigest()
+                        != details["value_sha256"]
+                    ):
+                        return {
+                            "valid": False,
+                            "checked": checked,
+                            "failed_event_id": row["id"],
+                        }
+                previous_hash = row["event_hash"]
         return {"valid": True, "checked": len(rows), "failed_event_id": None}
 
     def audit_log(self, limit: int = 100) -> dict:
