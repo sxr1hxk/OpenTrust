@@ -117,7 +117,7 @@ def _validate_production_config() -> None:
     ):
         raise RuntimeError(
             "production requires API, read, admin and audit-signing keys of at least 32 "
-            "ASCII characters with no whitespace"
+            "characters (ASCII only, no whitespace)"
         )
     placeholders = ("replace", "change", "your", "example", "placeholder")
     if any(len(set(value)) < 12 or value.casefold().startswith(placeholders) for value in values):
