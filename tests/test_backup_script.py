@@ -62,17 +62,17 @@ def test_backup_script_retains_only_newest_configured_count(tmp_path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     date = fake_bin / "date"
-    date.write_text("#!/bin/sh\\necho 20261207T235959Z\\n")
+    date.write_text("#!/bin/sh\necho 20261207T235959Z\n")
     date.chmod(0o755)
     docker = fake_bin / "docker"
     docker.write_text(
-        "#!/bin/sh\\n"
-        'if [ "$1" = "compose" ] && [ "$2" = "ps" ]; then echo test-container; exit 0; fi\\n'
-        'if [ "$1" = "cp" ]; then : > "$3"; exit 0; fi\\n'
-        "exit 0\\n"
+        "#!/bin/sh\n"
+        'if [ "$1" = "compose" ] && [ "$2" = "ps" ]; then echo test-container; exit 0; fi\n'
+        'if [ "$1" = "cp" ]; then : > "$3"; exit 0; fi\n'
+        "exit 0\n"
     )
     docker.chmod(0o755)
-    (tmp_path / ".env").write_text("OPENTRUST_BACKUP_RETENTION=2\\n")
+    (tmp_path / ".env").write_text("OPENTRUST_BACKUP_RETENTION=2\n")
     env = os.environ.copy()
     env.pop("OPENTRUST_BACKUP_RETENTION", None)
     env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
