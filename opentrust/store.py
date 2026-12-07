@@ -60,7 +60,7 @@ class Store:
             if not self._uri:
                 db.execute("PRAGMA journal_mode=WAL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 2:
+            if version > 3:
                 raise RuntimeError(
                     f"database schema version {version} is newer than this OpenTrust release"
                 )
@@ -104,20 +104,6 @@ class Store:
                     )
                 """)
                 db.execute("""
-                    CREATE TRIGGER IF NOT EXISTS evidence_no_update
-                    BEFORE UPDATE ON evidence
-                    BEGIN
-                        SELECT RAISE(ABORT, 'evidence records are append-only');
-                    END
-                """)
-                db.execute("""
-                    CREATE TRIGGER IF NOT EXISTS evidence_no_delete
-                    BEFORE DELETE ON evidence
-                    BEGIN
-                        SELECT RAISE(ABORT, 'evidence records are append-only');
-                    END
-                """)
-                db.execute("""
                     CREATE TRIGGER IF NOT EXISTS audit_events_no_update
                     BEFORE UPDATE ON audit_events
                     BEGIN
@@ -132,6 +118,22 @@ class Store:
                     END
                 """)
                 db.execute("PRAGMA user_version=2")
+            if version < 3:
+                db.execute("""
+                    CREATE TRIGGER IF NOT EXISTS evidence_no_update
+                    BEFORE UPDATE ON evidence
+                    BEGIN
+                        SELECT RAISE(ABORT, 'evidence records are append-only');
+                    END
+                """)
+                db.execute("""
+                    CREATE TRIGGER IF NOT EXISTS evidence_no_delete
+                    BEFORE DELETE ON evidence
+                    BEGIN
+                        SELECT RAISE(ABORT, 'evidence records are append-only');
+                    END
+                """)
+                db.execute("PRAGMA user_version=3")
 
     @staticmethod
     def _evidence_digest(row: sqlite3.Row) -> str:
