@@ -167,11 +167,11 @@ class Store:
         with self.connect() as db:
             rows = db.execute("SELECT * FROM audit_events ORDER BY id").fetchall()
         previous_hash = "0" * 64
-        for row in rows:
+        for checked, row in enumerate(rows, start=1):
             if row["previous_hash"] != previous_hash:
                 return {
                     "valid": False,
-                    "checked": row["id"] - 1,
+                    "checked": checked - 1,
                     "failed_event_id": row["id"],
                 }
             payload = self._event_payload(
