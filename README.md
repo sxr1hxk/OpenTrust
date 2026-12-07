@@ -182,6 +182,7 @@ Use `opentrust --help` and the relevant subcommand's `--help` to see the options
 | `GET` | `/v1/indicators/{type}/{value}` | Retrieve an indicator and its evidence |
 | `GET` | `/admin/stats` | Retrieve administrative summary statistics |
 | `GET` | `/admin/audit` | Admin-only recent write audit events and hash-chain integrity |
+| `GET` | `/metrics` | Admin-only Prometheus request counters and latency totals |
 
 Write requests require authentication by default. In production, read and admin access use separate keys. The exact request and response schemas are defined by the API code; interactive API documentation is disabled in production mode.
 
