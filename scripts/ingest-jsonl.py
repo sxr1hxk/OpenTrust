@@ -10,7 +10,7 @@ import re
 import sys
 from collections.abc import Iterable
 from typing import TextIO
-from urllib.error import HTTPError, URLError
+from urllib.error import URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
@@ -34,6 +34,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--url must be an absolute HTTP(S) URL")
     if parsed_url.username or parsed_url.password:
         parser.error("--url must not contain embedded credentials")
+    if parsed_url.query or parsed_url.fragment:
+        parser.error("--url must not contain a query or fragment")
     if parsed_url.scheme == "http" and parsed_url.hostname not in {
         "localhost", "127.0.0.1", "::1"
     }:
@@ -127,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
             rejected_total += rejected
             for error in errors:
                 print(f"Rejected batch item: {error}", file=sys.stderr)
-    except (ValueError, HTTPError, URLError, TimeoutError) as exc:
+    except (ValueError, URLError, TimeoutError) as exc:
         print(f"Ingestion failed: {exc}", file=sys.stderr)
         return 1
     finally:
