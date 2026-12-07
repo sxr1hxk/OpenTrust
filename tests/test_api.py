@@ -176,6 +176,8 @@ def test_admin_audit_is_protected_and_does_not_expose_api_keys(client, monkeypat
     assert response.status_code == 200
     body = response.json()
     assert body["integrity"]["valid"] is True
+    assert body["integrity"]["complete"] is True
+    assert body["integrity"]["unbound_events"] == 0
     assert body["integrity"]["checked"] == 1
     actor = body["events"][0]["actor"]
     assert actor.startswith("key:")
