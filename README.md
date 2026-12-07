@@ -191,6 +191,20 @@ Use `opentrust --help` and the relevant subcommand's `--help` to see the options
 
 Write requests require authentication by default. In production, read and admin access use separate keys. The exact request and response schemas are defined by the API code; interactive API documentation is disabled in production mode.
 
+### JSONL feed ingestion
+
+`scripts/ingest-jsonl.py` submits newline-delimited indicator objects in batches of up to 100. It binds every record to the supplied source ID and rejects records that try to claim a different source.
+
+```bash
+export OPENTRUST_FEED_API_KEY="your-managed-feed-key"
+python scripts/ingest-jsonl.py \
+  --url https://opentrust.example.com \
+  --source vendor-a \
+  --file vendor-a.jsonl
+```
+
+Each line should be an indicator object with `type` and `value`, plus optional `confidence`, `tags`, `reference`, and `note`. Use a source-bound managed `feed` key; remote ingestion requires HTTPS. Schedule the command with your host's cron or systemd timer and retrieve the key from a secrets manager.
+
 ## Security model
 
 OpenTrust includes application and container-level security controls:
