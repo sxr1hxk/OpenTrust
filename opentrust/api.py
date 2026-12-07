@@ -5,7 +5,6 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .normalization import normalize
