@@ -30,7 +30,12 @@ class Store:
         self.init()
 
     def _score(self, evidence: list[dict]) -> dict:
-        return score(evidence)
+        trusted_sources = {
+            source.strip().casefold()
+            for source in os.getenv("OPENTRUST_TRUSTED_SOURCES", "").split(",")
+            if source.strip()
+        }
+        return score(evidence, trusted_sources=trusted_sources)
 
     @contextmanager
     def connect(self):
@@ -60,7 +65,7 @@ class Store:
             if not self._uri:
                 db.execute("PRAGMA journal_mode=WAL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 3:
+            if version > 4:
                 raise RuntimeError(
                     f"database schema version {version} is newer than this OpenTrust release"
                 )
@@ -134,9 +139,14 @@ class Store:
                     END
                 """)
                 db.execute("PRAGMA user_version=3")
+            if version < 4:
+                db.execute(
+                    "ALTER TABLE evidence ADD COLUMN source_verified INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execute("PRAGMA user_version=4")
 
     @staticmethod
-    def _evidence_digest(row: sqlite3.Row) -> str:
+    def _evidence_digest(row: sqlite3.Row, include_source_verified: bool = False) -> str:
         evidence = {
             "indicator_id": row["indicator_id"],
             "source": row["source"],
@@ -147,6 +157,8 @@ class Store:
             "observed_at": row["observed_at"],
             "created_at": row["created_at"],
         }
+        if include_source_verified:
+            evidence["source_verified"] = bool(row["source_verified"])
         canonical = json.dumps(
             evidence, sort_keys=True, ensure_ascii=False, separators=(",", ":")
         )
@@ -247,7 +259,10 @@ class Store:
                             "failed_event_id": row["id"],
                         }
                     if "evidence_sha256" in details:
-                        if self._evidence_digest(evidence) != details["evidence_sha256"]:
+                        digest_version = details.get("evidence_digest_version", 1)
+                        if self._evidence_digest(
+                            evidence, include_source_verified=digest_version >= 2
+                        ) != details["evidence_sha256"]:
                             return {
                                 "valid": False,
                                 "complete": False,
@@ -296,7 +311,8 @@ class Store:
         return item
 
     def upsert(
-        self, kind, value, source, confidence, tags, reference=None, note=None, actor="unknown"
+        self, kind, value, source, confidence, tags, reference=None, note=None, actor="unknown",
+        source_verified=False,
     ):
         stamp = timestamp()
         with self.connect() as db:
@@ -306,9 +322,10 @@ class Store:
             row = db.execute("SELECT id FROM indicators WHERE type=? AND value=?",
                              (kind, value)).fetchone()
             evidence_cursor = db.execute("""INSERT INTO evidence(
-                indicator_id,source,confidence,tags,reference,note,observed_at,created_at
-                ) VALUES(?,?,?,?,?,?,?,?)""",
-                (row["id"], source, confidence, json.dumps(tags), reference, note, stamp, stamp))
+                indicator_id,source,confidence,tags,reference,note,observed_at,created_at,source_verified
+                ) VALUES(?,?,?,?,?,?,?,?,?)""",
+                (row["id"], source, confidence, json.dumps(tags), reference, note, stamp, stamp,
+                 int(source_verified)))
             assessment = self._score(self._evidence(db, row["id"]))
             db.execute("UPDATE indicators SET score=?,level=?,updated_at=? WHERE id=?",
                        (assessment["score"], assessment["level"], stamp, row["id"]))
@@ -325,7 +342,10 @@ class Store:
                     "evidence_id": evidence_cursor.lastrowid,
                     "type": kind,
                     "value_sha256": hashlib.sha256(value.encode("utf-8")).hexdigest(),
-                    "evidence_sha256": self._evidence_digest(evidence_row),
+                    "evidence_sha256": self._evidence_digest(
+                        evidence_row, include_source_verified=True
+                    ),
+                    "evidence_digest_version": 2,
                 },
             )
             return self._get_row(db, kind, value)
