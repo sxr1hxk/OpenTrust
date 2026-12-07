@@ -3,6 +3,10 @@ set -eu
 
 mkdir -p backups
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+# Include the process ID in the host filename as well as the volume snapshot.
+# This prevents concurrent backup invocations in the same second from overwriting
+# each other's completed backup.
+destination="backups/opentrust-$stamp-$$.db"
 container="$(docker compose ps -q opentrust)"
 if [ -z "$container" ]; then
   echo "OpenTrust container is not running; start it before backing up." >&2
@@ -29,5 +33,5 @@ finally:
     source.close()
 ' "$backup_file"
 
-docker cp "$container:$backup_file" "backups/opentrust-$stamp.db"
-echo "Backup created: backups/opentrust-$stamp.db"
+docker cp "$container:$backup_file" "$destination"
+echo "Backup created: $destination"
