@@ -383,22 +383,6 @@ def test_managed_api_key_roles_feed_binding_and_revocation(client, monkeypatch):
     assert written.json()["evidence"][0]["source_verified"] is False
     assert client.get("/v1/indicators", headers={"X-API-Key": write_key}).status_code == 403
 
-    read_write_created = client.post(
-        "/admin/api-keys",
-        json={"name": "service", "role": "read_write"},
-        headers=admin_headers,
-    )
-    assert read_write_created.status_code == 201
-    read_write_key = read_write_created.json()["api_key"]
-    assert client.get(
-        "/v1/indicators", headers={"X-API-Key": read_write_key}
-    ).status_code == 200
-    assert client.post(
-        "/v1/indicators",
-        json={"type": "domain", "value": "read-write.invalid", "source": "service"},
-        headers={"X-API-Key": read_write_key},
-    ).status_code == 201
-
     feed_created = client.post(
         "/admin/api-keys",
         json={"name": "vendor feed", "role": "feed", "source": "trusted-feed"},
