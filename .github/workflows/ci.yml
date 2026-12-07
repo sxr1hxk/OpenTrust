@@ -20,5 +20,7 @@ jobs:
       - run: python -m pip install -e '.[dev]'
       - run: ruff check opentrust tests
       - run: pytest
+      - name: Validate Docker Compose configuration
+        run: cp .env.example .env && docker compose config --quiet && rm .env
       - name: Build Docker image
         run: docker build --tag opentrust:ci .
