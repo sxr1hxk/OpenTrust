@@ -184,8 +184,6 @@ Use `opentrust --help` and the relevant subcommand's `--help` to see the options
 | `GET` | `/admin/audit` | Admin-only recent write audit events and hash-chain integrity |
 | `GET` | `/admin/audit/checkpoint` | Export a signed HMAC audit-chain checkpoint |
 | `POST` | `/admin/audit/checkpoint/verify` | Verify a signed checkpoint against the current database |
-| `GET` | `/admin/audit/checkpoint` | Export a signed HMAC audit-chain checkpoint |
-| `POST` | `/admin/audit/checkpoint/verify` | Verify a signed checkpoint against the current database |
 | `GET` | `/metrics` | Admin-only Prometheus request counters and latency totals |
 
 Write requests require authentication by default. In production, read and admin access use separate keys. The exact request and response schemas are defined by the API code; interactive API documentation is disabled in production mode.
