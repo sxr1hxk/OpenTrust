@@ -140,8 +140,6 @@ def _validate_production_config() -> None:
     }
     if not trusted_sources.issubset({source.casefold() for source in feeds}):
         raise RuntimeError("trusted sources must have configured feed credentials")
-    if len(set(values)) != len(values):
-        raise RuntimeError("production API, read and admin keys must be distinct")
 
 
 def api_key(x_api_key: str | None = Header(default=None)) -> dict:
