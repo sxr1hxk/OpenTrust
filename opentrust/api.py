@@ -71,7 +71,7 @@ class APIKeyCreate(BaseModel):
         return value or None
 
     @model_validator(mode="after")
-    def validate_feed_source(self):
+    def validate_feed_source(self) -> "APIKeyCreate":
         if self.role == "feed" and not self.source:
             raise ValueError("feed API keys require a source ID")
         if self.role == "feed" and not re.fullmatch(
@@ -196,11 +196,19 @@ def api_key(
         and hmac.compare_digest(x_api_key, expected)
     ):
         fingerprint = hashlib.sha256(x_api_key.encode("utf-8")).hexdigest()[:16]
-        return {"actor": f"key:{fingerprint}", "source": None, "source_verified": False}
+        return {
+            "actor": f"key:{fingerprint}",
+            "source": None,
+            "source_verified": False,
+        }
     if x_api_key and x_api_key.isascii():
         for source, secret in feeds.items():
             if hmac.compare_digest(x_api_key, secret):
-                return {"actor": f"feed:{source}", "source": source, "source_verified": True}
+                return {
+                    "actor": f"feed:{source}",
+                    "source": source,
+                    "source_verified": True,
+                }
         managed = request.app.state.store.lookup_api_key(x_api_key)
         if managed:
             if managed["role"] == "read":
@@ -223,7 +231,9 @@ def api_key(
             "1", "true", "yes"
         }:
             return {"actor": "development-bypass", "source": None, "source_verified": False}
-        raise HTTPException(status_code=503, detail="writes disabled: configure OPENTRUST_API_KEY")
+        raise HTTPException(
+            status_code=503, detail="writes disabled: configure OPENTRUST_API_KEY"
+        )
     raise HTTPException(status_code=401, detail="invalid or missing API key")
 
 
@@ -255,7 +265,11 @@ def read_key(
             if managed["role"] in {"read", "write", "admin"}:
                 return f"managed-api-key:{managed['id']}"
             raise HTTPException(status_code=403, detail="read permission required")
-    if not expected and not _production() and not request.app.state.store.has_active_api_keys():
+    if (
+        not expected
+        and not _production()
+        and not request.app.state.store.has_active_api_keys()
+    ):
         return "development-read-bypass"
     if not expected and _production():
         raise HTTPException(
@@ -455,7 +469,9 @@ def revoke_managed_api_key(
     key_id: int, request: Request, actor: str = Depends(admin_key)
 ):
     if not request.app.state.store.revoke_api_key(key_id, actor=actor):
-        raise HTTPException(status_code=404, detail="API key not found or already revoked")
+        raise HTTPException(
+            status_code=404, detail="API key not found or already revoked"
+        )
     return {"id": key_id, "revoked": True}
 
 
