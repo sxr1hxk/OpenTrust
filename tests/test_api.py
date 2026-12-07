@@ -359,6 +359,7 @@ def test_managed_api_key_roles_feed_binding_and_revocation(client, monkeypatch):
         "/admin/api-keys", json={"name": "analyst", "role": "read"}, headers=admin_headers
     )
     assert read_created.status_code == 201
+    assert read_created.headers["cache-control"] == "no-store"
     read_key = read_created.json()["api_key"]
     assert read_created.json()["role"] == "read"
     assert client.get("/v1/indicators", headers={"X-API-Key": read_key}).status_code == 200
