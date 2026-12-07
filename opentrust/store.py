@@ -236,7 +236,30 @@ class Store:
                         "failed_event_id": row["id"],
                     }
                 if row["event_type"] == "indicator.evidence_added":
-                    details = json.loads(row["details"])
+                    try:
+                        details = json.loads(row["details"])
+                    except (TypeError, json.JSONDecodeError):
+                        return {
+                            "valid": False,
+                            "complete": False,
+                            "unbound_events": unbound_events,
+                            "checked": checked,
+                            "failed_event_id": row["id"],
+                        }
+                    if (
+                        not isinstance(details, dict)
+                        or not {"evidence_id", "type", "value_sha256"}.issubset(details)
+                        or not isinstance(details["evidence_id"], int)
+                        or not isinstance(details["type"], str)
+                        or not isinstance(details["value_sha256"], str)
+                    ):
+                        return {
+                            "valid": False,
+                            "complete": False,
+                            "unbound_events": unbound_events,
+                            "checked": checked,
+                            "failed_event_id": row["id"],
+                        }
                     evidence = db.execute(
                         "SELECT * FROM evidence WHERE id=?", (details["evidence_id"],)
                     ).fetchone()
@@ -260,6 +283,18 @@ class Store:
                         }
                     if "evidence_sha256" in details:
                         digest_version = details.get("evidence_digest_version", 1)
+                        if (
+                            not isinstance(digest_version, int)
+                            or digest_version not in {1, 2}
+                            or not isinstance(details["evidence_sha256"], str)
+                        ):
+                            return {
+                                "valid": False,
+                                "complete": False,
+                                "unbound_events": unbound_events,
+                                "checked": checked,
+                                "failed_event_id": row["id"],
+                            }
                         if self._evidence_digest(
                             evidence, include_source_verified=digest_version >= 2
                         ) != details["evidence_sha256"]:
@@ -288,10 +323,13 @@ class Store:
             rows = db.execute(
                 "SELECT * FROM audit_events ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
-        events = [
-            dict(row) | {"details": json.loads(row["details"])}
-            for row in reversed(rows)
-        ]
+        events = []
+        for row in reversed(rows):
+            try:
+                details = json.loads(row["details"])
+            except (TypeError, json.JSONDecodeError):
+                details = {"_corrupt": True}
+            events.append(dict(row) | {"details": details})
         return {"events": events, "integrity": self.verify_audit_chain()}
 
     @staticmethod
