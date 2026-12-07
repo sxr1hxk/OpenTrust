@@ -184,6 +184,8 @@ Use `opentrust --help` and the relevant subcommand's `--help` to see the options
 | `GET` | `/admin/audit` | Admin-only recent write audit events and hash-chain integrity |
 | `GET` | `/admin/audit/checkpoint` | Export a signed HMAC audit-chain checkpoint |
 | `POST` | `/admin/audit/checkpoint/verify` | Verify a signed checkpoint against the current database |
+| `GET` | `/admin/audit/checkpoint` | Export a signed HMAC audit-chain checkpoint |
+| `POST` | `/admin/audit/checkpoint/verify` | Verify a signed checkpoint against the current database |
 | `GET` | `/metrics` | Admin-only Prometheus request counters and latency totals |
 
 Write requests require authentication by default. In production, read and admin access use separate keys. The exact request and response schemas are defined by the API code; interactive API documentation is disabled in production mode.
@@ -193,15 +195,15 @@ Write requests require authentication by default. In production, read and admin 
 OpenTrust includes application and container-level security controls:
 
 - Write access fails closed when a write key is not configured, unless the explicit local-development bypass is enabled.
-- Production mode requires separate write, read, and admin secrets.
-- Production secrets must be distinct, sufficiently long, non-placeholder, and high-diversity.
+- Production mode requires separate write, read, admin, and audit-signing secrets.
+- Production secrets must be distinct, sufficiently long, non-placeholder, and high-diversity. The audit-signing key must be stored separately from database backups.
 - API key comparisons use constant-time comparison.
 - A bounded, thread-safe in-process sliding-window limiter returns HTTP 429 with `Retry-After`; health and readiness checks are exempt. The Nginx example adds an edge limit as a second layer.
 - An admin-protected `/metrics` endpoint exposes Prometheus-format HTTP request counts and latency totals. Counters are in memory and reset on process restart; scrape each worker separately or use shared telemetry for multi-instance deployments.
 - Request models reject unexpected fields and apply input size and batch limits.
 - Optional feed-specific credentials bind each feed key to its configured source ID; a feed cannot submit evidence under another source name. Only authenticated feeds listed in `OPENTRUST_TRUSTED_SOURCES` can receive trusted-source weighting.
 - Successful writes append an audit event in the same database transaction. Evidence and audit rows reject ordinary updates/deletes, and each new audit event binds a digest of its evidence payload and indicator value. The admin-only `/admin/audit` endpoint verifies the local SHA-256 hash chain; actor identifiers are one-way API-key fingerprints, never raw keys. Legacy schema-v2 audit events remain chain-verifiable but are reported as unbound to the evidence payload.
-- SQLite triggers reject ordinary audit-event updates and deletes. This is tamper-evident logging, not a cryptographic external anchor: a privileged database operator could truncate the final part of the chain unless checkpoints are exported and independently protected.
+- `/admin/audit/checkpoint` signs the chain head with `OPENTRUST_AUDIT_SIGNING_KEY`; `/admin/audit/checkpoint/verify` checks the signature and confirms that the anchored event still exists. Export checkpoints regularly and keep them in storage outside the application/database host. Store the signing key separately from the database. A checkpoint protects history up to its event ID, not events created after the most recent export.
 - Production mode disables the interactive documentation and OpenAPI endpoints.
 - The production Compose setup binds the service to loopback, runs the container as a non-root user, uses a read-only root filesystem, drops Linux capabilities, and stores database data in a persistent volume.
 - A TLS reverse-proxy example is provided in `deploy/nginx.conf.example`.
@@ -213,7 +215,7 @@ These controls reduce risk, but they do not replace a security review, TLS confi
 A hardened single-node Docker Compose configuration is provided.
 
 1. Copy `.env.example` to `.env`.
-2. Replace all example values with three independently generated, cryptographically random secrets for the write, read, and admin keys.
+2. Replace all example values with four independently generated, cryptographically random secrets for the write, read, admin, and audit-signing keys.
 3. Start the service:
 
 ```bash
@@ -238,6 +240,18 @@ Restore a backup:
 scripts/restore.sh backups/your-backup.db
 ```
 
+Export a signed audit checkpoint and store it off-host:
+
+```bash
+sh scripts/export-audit-checkpoint.sh > backups/audit-checkpoint.json
+```
+
+Verify the stored checkpoint later:
+
+```bash
+sh scripts/verify-audit-checkpoint.sh backups/audit-checkpoint.json
+```
+
 The restore script stops and restarts the service. Keep backups off the application host as well, protect them as sensitive data, and regularly test that they can be restored.
 
 **Deployment constraints:** This is a single-node SQLite service. Do not run multiple application replicas against the same SQLite database or expose the application port directly to the public internet. The provided Compose configuration is a hardened starting point, not a managed or high-availability deployment.
@@ -250,6 +264,7 @@ The restore script stops and restarts the service. Keep backups off the applicat
 | `OPENTRUST_API_KEY` | Write API key |
 | `OPENTRUST_READ_API_KEY` | Read API key |
 | `OPENTRUST_ADMIN_KEY` | Separate admin API key |
+| `OPENTRUST_AUDIT_SIGNING_KEY` | Independent HMAC key for signed audit checkpoints |
 | `OPENTRUST_FEED_KEYS` | Optional JSON map of feed IDs to independent write secrets |
 | `OPENTRUST_TRUSTED_SOURCES` | Optional comma-separated feed IDs eligible for trusted-source weighting |
 | `OPENTRUST_RATE_LIMIT_REQUESTS` | Maximum requests per client per window (default: 120) |
@@ -291,7 +306,7 @@ Areas for future development include:
 - Shared/distributed rate-limit state for multi-worker and multi-instance deployments.
 - More enrichment sources, STIX/MISP interoperability, and relationship/correlation views.
 - Indicator expiration, retention policies, and lifecycle management.
-- Externally anchored audit checkpoints and configurable audit retention controls.
+- Configurable audit retention controls and managed signing-key rotation.
 - Load testing, disaster-recovery exercises, and independent security assessment.
 
 ## Documentation
