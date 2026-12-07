@@ -60,6 +60,8 @@ def _feed_keys() -> dict[str, str]:
         raise RuntimeError("OPENTRUST_FEED_KEYS must be a JSON object") from exc
     if not isinstance(parsed, dict):
         raise RuntimeError("OPENTRUST_FEED_KEYS must be a JSON object")
+    if len(parsed) > 100:
+        raise RuntimeError("OPENTRUST_FEED_KEYS supports at most 100 feeds")
     feeds = {}
     for source, secret in parsed.items():
         if (
@@ -162,6 +164,7 @@ def admin_key(x_admin_key: str | None = Header(default=None)) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _validate_production_config()
+    _feed_keys()
     database = Store()
     app.state.store = database
     try:
