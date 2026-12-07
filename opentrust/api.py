@@ -120,7 +120,7 @@ def _validate_production_config() -> None:
 def api_key(x_api_key: str | None = Header(default=None)) -> dict:
     expected = os.getenv("OPENTRUST_API_KEY")
     feeds = _feed_keys()
-    if expected and x_api_key and hmac.compare_digest(x_api_key, expected):
+    if expected and x_api_key and x_api_key.isascii() and expected.isascii() and hmac.compare_digest(x_api_key, expected):
         fingerprint = hashlib.sha256(x_api_key.encode("utf-8")).hexdigest()[:16]
         return {"actor": f"key:{fingerprint}", "source": None, "source_verified": False}
     if not expected and not feeds:
