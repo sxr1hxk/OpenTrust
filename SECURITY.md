@@ -4,6 +4,10 @@ Do not disclose exploitable vulnerabilities in public issues. Use GitHub private
 
 Include affected version/commit, impact, reproduction steps and mitigation. Do not include real victim data.
 
+## Automated security checks
+
+GitHub Actions runs CodeQL static analysis and Dependabot proposes dependency and GitHub Actions updates. These checks reduce risk but do not replace independent review, penetration testing, or a vulnerability response process.
+
 ## Deployment
 
 - Set `OPENTRUST_ENV=production` and three independent secrets of at least 32 characters: `OPENTRUST_API_KEY`, `OPENTRUST_READ_API_KEY`, and `OPENTRUST_ADMIN_KEY`.
@@ -11,7 +15,7 @@ Include affected version/commit, impact, reproduction steps and mitigation. Do n
 - Production mode disables Swagger, ReDoc and OpenAPI endpoints.
 
 - Set strong, separate API and admin keys.
-- Put the service behind TLS and an authenticated reverse proxy.
+- Put the service behind TLS and an authenticated, rate-limiting reverse proxy; see `deploy/nginx.conf.example`.
 - Restrict network access and back up the database.
 - Treat indicator values, notes and references as potentially sensitive.
 - The current SQLite release is not a hardened multi-tenant deployment. Source labels are not authenticated identities and receive no trust weighting. It has no built-in rate limiting, per-source feed credentials, migration framework, tenant model, retention/deletion controls, tamper-evident audit export, or automated backup/restore.
