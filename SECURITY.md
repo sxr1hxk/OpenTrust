@@ -18,4 +18,4 @@ GitHub Actions runs CodeQL static analysis and Dependabot proposes dependency an
 - Put the service behind TLS and an authenticated, rate-limiting reverse proxy; see `deploy/nginx.conf.example`.
 - Restrict network access and back up the database.
 - Treat indicator values, notes and references as potentially sensitive.
-- The current SQLite release is not a hardened multi-tenant deployment. Source labels are not authenticated identities and receive no trust weighting. It has no built-in rate limiting, per-source feed credentials, migration framework, tenant model, retention/deletion controls, tamper-evident audit export, or automated backup/restore.
+- The current SQLite release is not a hardened multi-tenant deployment. Source labels are not authenticated identities and receive no trust weighting. It has no built-in rate limiting, per-source feed credentials, tenant model, retention/deletion controls, externally anchored audit checkpoints, or automated off-host backup retention. The admin audit endpoint verifies the local hash chain, but a privileged database operator can still truncate its tail unless independent checkpoints are retained.
