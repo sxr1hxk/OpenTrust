@@ -77,7 +77,9 @@ class APIKeyCreate(BaseModel):
         if self.role == "feed" and not re.fullmatch(
             r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", self.source or ""
         ):
-            raise ValueError("feed source IDs must use letters, digits, dot, underscore or hyphen")
+            raise ValueError(
+                "feed source IDs must use letters, digits, dot, underscore or hyphen"
+            )
         if self.role != "feed" and self.source is not None:
             raise ValueError("only feed API keys may have a source ID")
         return self
@@ -186,7 +188,13 @@ def api_key(
 ) -> dict:
     expected = os.getenv("OPENTRUST_API_KEY")
     feeds = _feed_keys()
-    if expected and x_api_key and x_api_key.isascii() and expected.isascii() and hmac.compare_digest(x_api_key, expected):
+    if (
+        expected
+        and x_api_key
+        and x_api_key.isascii()
+        and expected.isascii()
+        and hmac.compare_digest(x_api_key, expected)
+    ):
         fingerprint = hashlib.sha256(x_api_key.encode("utf-8")).hexdigest()[:16]
         return {"actor": f"key:{fingerprint}", "source": None, "source_verified": False}
     if x_api_key and x_api_key.isascii():
@@ -211,7 +219,9 @@ def api_key(
     if not x_api_key:
         if expected or feeds or request.app.state.store.has_active_api_keys():
             raise HTTPException(status_code=401, detail="invalid or missing API key")
-        if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").strip().casefold() in {"1", "true", "yes"}:
+        if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").strip().casefold() in {
+            "1", "true", "yes"
+        }:
             return {"actor": "development-bypass", "source": None, "source_verified": False}
         raise HTTPException(status_code=503, detail="writes disabled: configure OPENTRUST_API_KEY")
     raise HTTPException(status_code=401, detail="invalid or missing API key")
@@ -231,7 +241,13 @@ def read_key(
     request: Request, x_api_key: str | None = Header(default=None)
 ) -> str:
     expected = os.getenv("OPENTRUST_READ_API_KEY")
-    if x_api_key and expected and x_api_key.isascii() and expected.isascii() and hmac.compare_digest(x_api_key, expected):
+    if (
+        x_api_key
+        and expected
+        and x_api_key.isascii()
+        and expected.isascii()
+        and hmac.compare_digest(x_api_key, expected)
+    ):
         return "environment-read-key"
     if x_api_key and x_api_key.isascii():
         managed = request.app.state.store.lookup_api_key(x_api_key)
@@ -242,7 +258,9 @@ def read_key(
     if not expected and not _production() and not request.app.state.store.has_active_api_keys():
         return "development-read-bypass"
     if not expected and _production():
-        raise HTTPException(status_code=503, detail="reads disabled: configure OPENTRUST_READ_API_KEY")
+        raise HTTPException(
+            status_code=503, detail="reads disabled: configure OPENTRUST_READ_API_KEY"
+        )
     raise HTTPException(status_code=401, detail="invalid or missing read API key")
 
 
