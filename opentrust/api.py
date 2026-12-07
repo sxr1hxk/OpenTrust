@@ -215,7 +215,9 @@ async def security_headers(request: Request, call_next):
     if response is None:
         response = await call_next(request)
     route = request.scope.get("route")
-    route_path = getattr(route, "path", "unmatched")
+    route_path = getattr(route, "path", None)
+    if route_path is None:
+        route_path = "unmatched" if response.status_code == 404 else request.url.path
     request.app.state.metrics.record(
         request.method, route_path, response.status_code, time.perf_counter() - started
     )
