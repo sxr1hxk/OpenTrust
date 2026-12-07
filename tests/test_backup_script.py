@@ -43,3 +43,14 @@ def test_backup_outputs_do_not_collide_within_same_second(tmp_path):
 
     assert len(set(outputs)) == 2
     assert all((tmp_path / output).is_file() for output in outputs)
+
+
+def test_audit_checkpoint_shell_scripts_have_valid_syntax():
+    repository = Path(__file__).resolve().parents[1]
+    for name in ("export-audit-checkpoint.sh", "verify-audit-checkpoint.sh"):
+        subprocess.run(
+            ["sh", "-n", str(repository / "scripts" / name)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
