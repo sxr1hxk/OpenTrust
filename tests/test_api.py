@@ -202,7 +202,7 @@ def test_feed_key_binds_evidence_source_and_actor(client, monkeypatch):
     assert created.status_code == 201
     evidence = created.json()["evidence"][0]
     assert evidence["source"] == "verified-feed"
-    assert evidence["source_verified"] == 1
+    assert evidence["source_verified"] is True
 
     mismatch = client.post(
         "/v1/indicators",
@@ -238,7 +238,7 @@ def test_global_write_key_cannot_claim_verified_feed_source(client, monkeypatch)
     )
     assert response.status_code == 201
     evidence = response.json()["evidence"][0]
-    assert evidence["source_verified"] == 0
+    assert evidence["source_verified"] is False
     assert not any("trusted source" in reason for reason in response.json()["assessment"]["reasons"])
 
 
