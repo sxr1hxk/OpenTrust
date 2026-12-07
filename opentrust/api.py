@@ -67,6 +67,7 @@ def _feed_keys() -> dict[str, str]:
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", source)
             or not isinstance(secret, str)
             or not secret
+            or not secret.isascii()
             or any(char.isspace() for char in secret)
         ):
             raise RuntimeError("feed source names and secrets must be valid non-empty strings")
@@ -83,7 +84,13 @@ def _validate_production_config() -> None:
         raise RuntimeError("OPENTRUST_ALLOW_INSECURE_WRITES is forbidden in production")
     names = ("OPENTRUST_API_KEY", "OPENTRUST_READ_API_KEY", "OPENTRUST_ADMIN_KEY")
     values = [os.getenv(name, "") for name in names]
-    if any(len(value) < 32 or value.strip() != value or any(char.isspace() for char in value) for value in values):
+    if any(
+        len(value) < 32
+        or not value.isascii()
+        or value.strip() != value
+        or any(char.isspace() for char in value)
+        for value in values
+    ):
         raise RuntimeError("production requires API, read and admin keys of at least 32 characters with no whitespace")
     placeholders = ("replace", "change", "your", "example", "placeholder")
     if any(len(set(value)) < 12 or value.casefold().startswith(placeholders) for value in values):
@@ -121,7 +128,7 @@ def api_key(x_api_key: str | None = Header(default=None)) -> dict:
             return {"actor": "development-bypass", "source": None, "source_verified": False}
         raise HTTPException(status_code=503, detail="writes disabled: configure OPENTRUST_API_KEY")
     for source, secret in feeds.items():
-        if x_api_key and hmac.compare_digest(x_api_key, secret):
+        if x_api_key and x_api_key.isascii() and hmac.compare_digest(x_api_key, secret):
             return {"actor": f"feed:{source}", "source": source, "source_verified": True}
     if not x_api_key:
         raise HTTPException(status_code=401, detail="invalid or missing API key")
@@ -233,6 +240,8 @@ def batch(
             ))
         except ValueError as exc:
             errors.append({"index": index, "error": str(exc)})
+        except HTTPException as exc:
+            errors.append({"index": index, "error": exc.detail})
     return {"accepted": len(results), "rejected": len(errors),
             "results": results, "errors": errors}
 
