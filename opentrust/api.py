@@ -1,7 +1,9 @@
 """OpenTrust HTTP API."""
 import hashlib
 import hmac
+import json
 import os
+import re
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -48,6 +50,32 @@ def _production() -> bool:
     return os.getenv("OPENTRUST_ENV", "development").strip().casefold() == "production"
 
 
+def _feed_keys() -> dict[str, str]:
+    raw = os.getenv("OPENTRUST_FEED_KEYS", "").strip()
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("OPENTRUST_FEED_KEYS must be a JSON object") from exc
+    if not isinstance(parsed, dict):
+        raise RuntimeError("OPENTRUST_FEED_KEYS must be a JSON object")
+    feeds = {}
+    for source, secret in parsed.items():
+        if (
+            not isinstance(source, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", source)
+            or not isinstance(secret, str)
+            or not secret
+            or any(char.isspace() for char in secret)
+        ):
+            raise RuntimeError("feed source names and secrets must be valid non-empty strings")
+        if source.casefold() in {name.casefold() for name in feeds}:
+            raise RuntimeError("feed source names must be unique ignoring case")
+        feeds[source] = secret
+    return feeds
+
+
 def _validate_production_config() -> None:
     if not _production():
         return
@@ -60,20 +88,54 @@ def _validate_production_config() -> None:
     placeholders = ("replace", "change", "your", "example", "placeholder")
     if any(len(set(value)) < 12 or value.casefold().startswith(placeholders) for value in values):
         raise RuntimeError("production secrets must be high-entropy values, not placeholders")
+    feeds = _feed_keys()
+    feed_values = list(feeds.values())
+    if any(
+        len(secret) < 32
+        or len(set(secret)) < 12
+        or secret.casefold().startswith(placeholders)
+        for secret in feed_values
+    ):
+        raise RuntimeError("production feed secrets must be high-entropy values of at least 32 characters")
+    if len(set(values + feed_values)) != len(values) + len(feed_values):
+        raise RuntimeError("production API, read, admin and feed keys must be distinct")
+    trusted_sources = {
+        source.strip().casefold()
+        for source in os.getenv("OPENTRUST_TRUSTED_SOURCES", "").split(",")
+        if source.strip()
+    }
+    if not trusted_sources.issubset({source.casefold() for source in feeds}):
+        raise RuntimeError("trusted sources must have configured feed credentials")
     if len(set(values)) != len(values):
         raise RuntimeError("production API, read and admin keys must be distinct")
 
 
-def api_key(x_api_key: str | None = Header(default=None)) -> str:
+def api_key(x_api_key: str | None = Header(default=None)) -> dict:
     expected = os.getenv("OPENTRUST_API_KEY")
-    if not expected:
-        if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").casefold() in {"1", "true", "yes"}:
-            return "development-bypass"
+    feeds = _feed_keys()
+    if expected and x_api_key and hmac.compare_digest(x_api_key, expected):
+        fingerprint = hashlib.sha256(x_api_key.encode("utf-8")).hexdigest()[:16]
+        return {"actor": f"key:{fingerprint}", "source": None, "source_verified": False}
+    if not expected and not feeds:
+        if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").strip().casefold() in {"1", "true", "yes"}:
+            return {"actor": "development-bypass", "source": None, "source_verified": False}
         raise HTTPException(status_code=503, detail="writes disabled: configure OPENTRUST_API_KEY")
-    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
+    for source, secret in feeds.items():
+        if x_api_key and hmac.compare_digest(x_api_key, secret):
+            return {"actor": f"feed:{source}", "source": source, "source_verified": True}
+    if not x_api_key:
         raise HTTPException(status_code=401, detail="invalid or missing API key")
-    fingerprint = hashlib.sha256(x_api_key.encode("utf-8")).hexdigest()[:16]
-    return f"key:{fingerprint}"
+    raise HTTPException(status_code=401, detail="invalid or missing API key")
+
+
+def _evidence_source(requested_source: str, identity: dict) -> str:
+    authenticated_source = identity["source"]
+    if authenticated_source and requested_source != authenticated_source:
+        raise HTTPException(
+            status_code=403,
+            detail="source does not match the authenticated feed credential",
+        )
+    return authenticated_source or requested_source
 
 
 def read_key(x_api_key: str | None = Header(default=None)) -> None:
@@ -136,14 +198,17 @@ def readiness(database: Store = Depends(get_store)):
 @app.post("/v1/indicators", status_code=201)
 def add(
     payload: IndicatorIn,
-    actor: str = Depends(api_key),
+    identity: dict = Depends(api_key),
     database: Store = Depends(get_store),
 ):
     try:
         kind = payload.type.lower()
         value = normalize(kind, payload.value)
-        return database.upsert(kind, value, payload.source, payload.confidence,
-                               payload.tags, payload.reference, payload.note, actor=actor)
+        source = _evidence_source(payload.source, identity)
+        return database.upsert(
+            kind, value, source, payload.confidence, payload.tags, payload.reference, payload.note,
+            actor=identity["actor"], source_verified=identity["source_verified"],
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -151,7 +216,7 @@ def add(
 @app.post("/v1/indicators/batch")
 def batch(
     items: list[IndicatorIn],
-    actor: str = Depends(api_key),
+    identity: dict = Depends(api_key),
     database: Store = Depends(get_store),
 ):
     if len(items) > 100:
@@ -161,8 +226,11 @@ def batch(
         try:
             kind = item.type.lower()
             value = normalize(kind, item.value)
-            results.append(database.upsert(kind, value, item.source, item.confidence,
-                                           item.tags, item.reference, item.note, actor=actor))
+            source = _evidence_source(item.source, identity)
+            results.append(database.upsert(
+                kind, value, source, item.confidence, item.tags, item.reference, item.note,
+                actor=identity["actor"], source_verified=identity["source_verified"],
+            ))
         except ValueError as exc:
             errors.append({"index": index, "error": str(exc)})
     return {"accepted": len(results), "rejected": len(errors),
