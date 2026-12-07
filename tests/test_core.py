@@ -382,3 +382,25 @@ def test_managed_api_keys_store_only_hashes_and_revoke_append_only(tmp_path):
     assert store.revoke_api_key(created["id"], actor="admin:test") is False
     assert store.verify_audit_chain()["valid"] is True
     store.close()
+
+
+def test_schema_v4_migrates_managed_api_key_table(tmp_path):
+    path = tmp_path / "schema-v4.db"
+    Store(str(path)).close()
+    with sqlite3.connect(path) as db:
+        db.execute("DROP TABLE api_keys")
+        db.execute("PRAGMA user_version=4")
+    migrated = Store(str(path))
+    with migrated.connect() as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='api_keys'"
+        ).fetchone() is not None
+        triggers = {
+            row["name"]
+            for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='api_keys'"
+            ).fetchall()
+        }
+    assert triggers == {"api_keys_no_update", "api_keys_no_delete"}
+    migrated.close()
