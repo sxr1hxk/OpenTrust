@@ -2,6 +2,21 @@
 set -eu
 
 mkdir -p backups
+retention="${OPENTRUST_BACKUP_RETENTION:-}"
+if [ -z "$retention" ] && [ -f .env ]; then
+  retention="$(sed -n 's/^OPENTRUST_BACKUP_RETENTION=//p' .env | tail -n 1)"
+fi
+retention="${retention:-30}"
+case "$retention" in
+  ''|*[!0-9]*)
+    echo "OPENTRUST_BACKUP_RETENTION must be an integer between 1 and 10000." >&2
+    exit 2
+    ;;
+esac
+if [ "$retention" -lt 1 ] || [ "$retention" -gt 10000 ]; then
+  echo "OPENTRUST_BACKUP_RETENTION must be an integer between 1 and 10000." >&2
+  exit 2
+fi
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 # Include the process ID in the host filename as well as the volume snapshot.
 # This prevents concurrent backup invocations in the same second from overwriting
@@ -34,4 +49,12 @@ finally:
 ' "$backup_file"
 
 docker cp "$container:$backup_file" "$destination"
-echo "Backup created: $destination"
+
+# Retain the newest N completed backups and remove older local snapshots.
+old_backups="$(ls -1t backups/opentrust-*.db 2>/dev/null | tail -n "+$((retention + 1))" || true)"
+if [ -n "$old_backups" ]; then
+  printf '%s\\n' "$old_backups" | while IFS= read -r old_backup; do
+    rm -f -- "$old_backup"
+  done
+fi
+echo "Backup created: $destination (retaining up to $retention local backups)"
