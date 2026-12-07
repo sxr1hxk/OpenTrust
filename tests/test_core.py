@@ -113,7 +113,7 @@ def test_schema_version_is_recorded(tmp_path):
     store = Store(str(path))
     store.close()
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
 
 
 def test_newer_database_schema_is_rejected(tmp_path):
@@ -173,7 +173,7 @@ def test_audit_chain_detects_modified_events(tmp_path):
     store.close()
 
 
-def test_schema_v1_is_migrated_to_v4(tmp_path):
+def test_schema_v1_is_migrated_to_v5(tmp_path):
     import sqlite3
 
     path = tmp_path / "legacy.db"
@@ -186,6 +186,7 @@ def test_schema_v1_is_migrated_to_v4(tmp_path):
         db.execute("DROP TRIGGER evidence_no_delete")
         db.execute("ALTER TABLE evidence DROP COLUMN source_verified")
         db.execute("DROP TABLE audit_events")
+        db.execute("DROP TABLE api_keys")
         db.execute("PRAGMA user_version=1")
     migrated = Store(str(path))
     with sqlite3.connect(path) as db:
@@ -244,6 +245,7 @@ def test_v2_audit_rows_upgrade_as_chain_valid_but_unbound(tmp_path):
         db.execute("DROP TRIGGER evidence_no_update")
         db.execute("DROP TRIGGER evidence_no_delete")
         db.execute("ALTER TABLE evidence DROP COLUMN source_verified")
+        db.execute("DROP TABLE api_keys")
         row = db.execute(
             """SELECT occurred_at,event_type,actor,object_type,object_id,details,previous_hash
             FROM audit_events WHERE id=1"""
@@ -327,6 +329,7 @@ def test_v3_audit_digest_remains_valid_after_v4_migration(tmp_path):
             (details_json, event_hash),
         )
         db.execute("ALTER TABLE evidence DROP COLUMN source_verified")
+        db.execute("DROP TABLE api_keys")
         db.execute("PRAGMA user_version=3")
         db.execute("""
             CREATE TRIGGER evidence_no_update BEFORE UPDATE ON evidence
