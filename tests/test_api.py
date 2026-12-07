@@ -402,6 +402,9 @@ def test_managed_api_key_roles_feed_binding_and_revocation(client, monkeypatch):
     )
     assert feed_written.status_code == 201
     assert feed_written.json()["evidence"][0]["source_verified"] is True
+    assert client.get(
+        "/v1/indicators", headers={"X-API-Key": feed_key}
+    ).status_code == 403
     assert any(
         "configured trusted source" in reason
         for reason in feed_written.json()["assessment"]["reasons"]
