@@ -1,94 +1,282 @@
 # OpenTrust
 
-**Open-source, explainable threat-intelligence infrastructure.**
+**A digital detective's notebook for cybersecurity.**
 
-OpenTrust is an early-stage, open-source threat-intelligence service that collects and normalizes security indicators, preserves evidence history, and provides explainable triage through an API and CLI.
+OpenTrust is an open-source threat-intelligence service. It helps security analysts collect clues about potentially dangerous things on the internet, keep the evidence together, and make more informed decisions about what deserves investigation.
 
-> **Status:** 0.1.0 early development. Scores are triage signals, not proof of malicious activity. Never use them as the sole basis for blocking or accusing anyone.
+Think of it like a detective's notebook:
+- Someone reports a suspicious website, link, IP address, email address, or file fingerprint.
+- OpenTrust records the indicator and the evidence that came with it.
+- It organizes the information and produces an explainable triage assessment.
+- A person or another security tool can look up the result and decide what to investigate next.
 
-## Capabilities
+> **Project status:** Early-stage software (0.1.0). OpenTrust is an indicator and evidence management/triage service, not an antivirus, endpoint detection product, vulnerability scanner, or automatic malware-removal tool. A risk score is a signal for investigation—not proof that something is malicious or safe. Do not block, accuse, or take other high-impact action based only on a score.
 
-- REST API for indicator submission, lookup, listing and bounded batch ingestion.
-- SQLite persistence with schema versioning, evidence history and explainable triage.
-- Domain, URL, IP, email and SHA-256 normalization.
-- Fail-closed write authentication by default; production mode requires separate read, write and admin secrets.
-- Security response headers, non-cacheable responses and disabled interactive API docs in production mode.
-- CLI, Docker, OpenAPI docs and CI on Python 3.11/3.12.
+## OpenTrust in one minute
+
+| Kid-friendly explanation | Technical meaning |
+|---|---|
+| A suspicious website or file has a name or fingerprint | An indicator of compromise (IOC), such as a domain, URL, IP address, email, or SHA-256 hash |
+| Someone tells the detective why it looks suspicious | Evidence submitted with a source, confidence, tags, reference, and note |
+| The detective keeps the clues in a notebook | Evidence and indicator records stored in SQLite |
+| The detective helps sort clues by priority | Explainable, evidence-based triage/scoring |
+| Other detectives can ask what is known | REST API and command-line interface (CLI) |
+| The notebook can be backed up | SQLite backup and restore scripts |
+
+## What can it do?
+
+### 1. Collect indicators
+
+OpenTrust accepts these indicator types:
+
+- **Domain** — a website name, such as `example.com`.
+- **URL** — a specific web address.
+- **IP address** — an IPv4 or IPv6 network address.
+- **Email** — an email address that may be associated with suspicious activity.
+- **SHA-256** — a 64-character cryptographic file hash (a fingerprint of a file).
+
+OpenTrust normalizes indicator values so that they can be stored and looked up consistently.
+
+### 2. Keep the evidence
+
+An indicator is a clue, not a verdict. OpenTrust stores evidence associated with indicators, including information such as:
+
+- Source — where the report came from.
+- Confidence — how confident the submitter is (between 0 and 1).
+- Tags — labels that help organize reports.
+- Reference — a supporting URL or external reference.
+- Note — a short explanation of the report.
+
+This helps an analyst understand *why* an indicator was reported, rather than seeing only a mysterious number.
+
+### 3. Support explainable triage
+
+OpenTrust provides a score/assessment to help prioritize indicators for human review. Evidence and confidence contribute to the assessment. The intention is to make triage more understandable and useful than an unexplained “bad” label.
+
+**Important limitations:**
+- A score is not a guarantee, verdict, or proof.
+- A report can be wrong, outdated, duplicated, or incomplete.
+- A source name supplied by an API client does not automatically make that source trusted.
+- Analysts should verify important findings using independent evidence and their own procedures.
+
+See [the scoring documentation](docs/scoring.md) for the scoring model and its current limitations.
+
+### 4. Provide an API and CLI
+
+Applications and analysts can submit, list, and look up indicators using the REST API or the command-line client. This makes OpenTrust usable from scripts and other security workflows.
+
+### 5. Store data and support recovery
+
+The current implementation uses SQLite. It includes a persistent database, readiness checks, and scripts for consistent database backup and restore.
+
+## What OpenTrust does not do
+
+It is important to know the boundaries:
+
+- It does **not** actively browse or scan the internet for threats.
+- It does **not** execute or sandbox suspicious files.
+- It does **not** inspect computers, endpoints, or network traffic.
+- It does **not** automatically remove malware or block websites.
+- It does **not** guarantee that an indicator is malicious or harmless.
+- It does **not** currently provide a multi-tenant enterprise platform or high-availability cluster.
+
+OpenTrust organizes and assesses submitted threat evidence. Automatic feed collection, deeper enrichment, integrations, and larger-scale deployment are future development areas.
+
+## How it works
+
+```text
+ Analyst / script / security tool
+              |
+              | submit indicator + evidence
+              v
+        OpenTrust REST API
+              |
+              | validate and normalize input
+              v
+       Evidence and indicator store
+              |
+              | assess available evidence
+              v
+       Explainable triage result
+              |
+              | lookup / list / review
+              v
+     Analyst or connected application
+```
+
+The API validates incoming data, the application stores it in SQLite, and lookup endpoints return the stored indicator and its evidence. The assessment helps a human decide what to investigate.
 
 ## Quickstart
 
-Python 3.11+.
+**Requirements:** Python 3.11 or newer.
+
+### 1. Get the code and install it
 
 ```bash
+git clone https://github.com/sxr1hxk/OpenTrust.git
+cd OpenTrust
+
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[dev]'
-export OPENTRUST_API_KEY='replace-with-a-long-random-secret'
+```
+
+On Windows PowerShell, activate the environment with:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+### 2. Start the API for local development
+
+Set a development write key and start the server:
+
+```bash
+export OPENTRUST_API_KEY='use-a-long-random-development-secret'
 uvicorn opentrust.api:app --reload
 ```
 
-Open http://127.0.0.1:8000/docs. For isolated local experiments only, set `OPENTRUST_ALLOW_INSECURE_WRITES=true` to permit writes without a key. Never enable this on a network-accessible deployment.
+On Windows PowerShell:
 
-## Production deployment (single-node)
+```powershell
+$env:OPENTRUST_API_KEY = 'use-a-long-random-development-secret'
+uvicorn opentrust.api:app --reload
+```
 
-A hardened single-node Docker Compose baseline is provided. Copy `.env.example` to `.env`, replace all three example values with independently generated secrets, then run `docker compose up --build -d`. The service binds only to loopback (`127.0.0.1`) so a host-level TLS reverse proxy can front it. An Nginx TLS and rate-limiting example is provided at `deploy/nginx.conf.example`; replace the sample hostname and certificate paths before using it. The container uses a non-root user, read-only root filesystem, dropped Linux capabilities, a persistent named SQLite volume, and a database readiness health check. Run `scripts/backup.sh` for a consistent SQLite online backup and `scripts/restore.sh backups/your-backup.db` to restore one (the service is stopped and restarted automatically). Store backups off-host and regularly test restores. Do not run multiple replicas against SQLite or expose port 8000 directly to the internet.
+The API is available at `http://127.0.0.1:8000`. Interactive API documentation is available at `http://127.0.0.1:8000/docs` in development mode.
 
-## Production mode
+For isolated local experiments only, `OPENTRUST_ALLOW_INSECURE_WRITES=true` permits writes without a key. **Never enable this on a network-accessible deployment.**
 
-Set `OPENTRUST_ENV=production`. Startup fails closed unless `OPENTRUST_API_KEY`, `OPENTRUST_READ_API_KEY`, and `OPENTRUST_ADMIN_KEY` are distinct, at least 32 characters, contain no whitespace, and are not obvious placeholders or low-diversity strings. Generate each independently with a cryptographically secure generator; the example `.env` values are intentionally rejected. The insecure write bypass is forbidden. Swagger, ReDoc and OpenAPI endpoints are disabled in production. Use a managed secret store; never commit secrets or bake them into images.
+## Use the command-line interface
 
-This does not replace TLS, a rate-limiting reverse proxy/API gateway, network isolation, monitoring, tested backups and restore drills. The service remains single-node SQLite and is not yet a hardened multi-tenant platform.
-
-## CLI
+Examples:
 
 ```bash
+# Add a domain report
 opentrust add domain example.invalid --source analyst --confidence 0.7 --tag phishing
+
+# Look up a domain
 opentrust lookup domain example.invalid
+
+# List recent indicators
 opentrust list --limit 20
 ```
 
-Set `OPENTRUST_URL`, `OPENTRUST_API_KEY`, and (when read auth is enabled) `OPENTRUST_READ_API_KEY` to target a remote API.
+For a remote API, configure:
 
-## API
+- `OPENTRUST_URL` — API base URL (defaults to localhost).
+- `OPENTRUST_API_KEY` — write API key.
+- `OPENTRUST_READ_API_KEY` — read API key when read authentication is enabled.
 
-| Endpoint | Purpose |
-|---|---|
-| `GET /healthz` | Process liveness check |
-| `GET /readyz` | Database readiness check |
-| `POST /v1/indicators` | Add evidence (API key required by default) |
-| `POST /v1/indicators/batch` | Add up to 100 indicators |
-| `GET /v1/indicators` | List indicators |
-| `GET /v1/indicators/{type}/{value}` | Indicator and evidence detail |
-| `GET /admin/stats` | Admin-key protected summary |
-| `GET /docs` | Interactive API docs |
+Use `opentrust --help` and the relevant subcommand's `--help` to see the options supported by the installed CLI version.
+
+## REST API overview
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/healthz` | Liveness check: confirms the process is running |
+| `GET` | `/readyz` | Readiness check: verifies database connectivity |
+| `POST` | `/v1/indicators` | Submit an indicator and evidence |
+| `POST` | `/v1/indicators/batch` | Submit a bounded batch (up to 100 indicators) |
+| `GET` | `/v1/indicators` | List indicators |
+| `GET` | `/v1/indicators/{type}/{value}` | Retrieve an indicator and its evidence |
+| `GET` | `/admin/stats` | Retrieve administrative summary statistics |
+
+Write requests require authentication by default. In production, read and admin access use separate keys. The exact request and response schemas are defined by the API code; interactive API documentation is disabled in production mode.
+
+## Security model
+
+OpenTrust includes application and container-level security controls:
+
+- Write access fails closed when a write key is not configured, unless the explicit local-development bypass is enabled.
+- Production mode requires separate write, read, and admin secrets.
+- Production secrets must be distinct, sufficiently long, non-placeholder, and high-diversity.
+- API key comparisons use constant-time comparison.
+- Request models reject unexpected fields and apply input size and batch limits.
+- Production mode disables the interactive documentation and OpenAPI endpoints.
+- The production Compose setup binds the service to loopback, runs the container as a non-root user, uses a read-only root filesystem, drops Linux capabilities, and stores database data in a persistent volume.
+- A TLS reverse-proxy example is provided in `deploy/nginx.conf.example`.
+
+These controls reduce risk, but they do not replace a security review, TLS configuration, network controls, secret management, monitoring, or penetration testing.
+
+## Production deployment (single node)
+
+A hardened single-node Docker Compose configuration is provided.
+
+1. Copy `.env.example` to `.env`.
+2. Replace all example values with three independently generated, cryptographically random secrets for the write, read, and admin keys.
+3. Start the service:
+
+```bash
+docker compose up --build -d
+```
+
+The service binds to `127.0.0.1` on the host. Put a correctly configured TLS reverse proxy in front of it before allowing remote access. Review `deploy/nginx.conf.example` and replace its sample hostname and certificate paths.
+
+In production, set `OPENTRUST_ENV=production`. Production startup rejects missing, duplicate, weak, or placeholder secrets and disallows the insecure write bypass. Do not commit `.env`, put secrets in source control, or bake them into container images. Use a managed secret store where available.
+
+### Backup and restore
+
+Create a consistent SQLite backup:
+
+```bash
+scripts/backup.sh
+```
+
+Restore a backup:
+
+```bash
+scripts/restore.sh backups/your-backup.db
+```
+
+The restore script stops and restarts the service. Keep backups off the application host as well, protect them as sensitive data, and regularly test that they can be restored.
+
+**Deployment constraints:** This is a single-node SQLite service. Do not run multiple application replicas against the same SQLite database or expose the application port directly to the public internet. The provided Compose configuration is a hardened starting point, not a managed or high-availability deployment.
 
 ## Configuration
 
-- `OPENTRUST_DATABASE`: SQLite path (default `./opentrust.db`).
-- `OPENTRUST_API_KEY`: write key; required in production.
-- `OPENTRUST_READ_API_KEY`: read key; required in production.
-- `OPENTRUST_ENV=production`: enables strict startup checks and disables interactive API documentation.
-- `OPENTRUST_ALLOW_INSECURE_WRITES=true`: local-only development bypass; never use in deployment.
-- `OPENTRUST_ADMIN_KEY`: separate admin key.
-- `OPENTRUST_URL`: CLI server URL (default localhost).
+| Variable | Purpose |
+|---|---|
+| `OPENTRUST_DATABASE` | SQLite database path (default: `./opentrust.db`) |
+| `OPENTRUST_API_KEY` | Write API key |
+| `OPENTRUST_READ_API_KEY` | Read API key |
+| `OPENTRUST_ADMIN_KEY` | Separate admin API key |
+| `OPENTRUST_ENV` | Set to `production` to enable strict production checks |
+| `OPENTRUST_ALLOW_INSECURE_WRITES` | Local-only development bypass; never enable in production |
+| `OPENTRUST_URL` | Base URL used by the CLI (default: localhost) |
 
-## Checks
+## Development and tests
+
+Install development dependencies and run:
 
 ```bash
 ruff check opentrust tests
 pytest
 ```
 
-CI runs both Python versions, lint/tests, validates the Compose configuration and builds the Docker image.
+CI runs on Python 3.11 and 3.12. It runs lint and tests, validates the Docker Compose configuration, builds the image, exercises production container behavior, and tests backup/restore integration. A CodeQL workflow is also configured.
 
-## Roadmap
+## Current status and roadmap
 
-PostgreSQL and migrations; STIX/MISP adapters; relationship graph; signed feed exports; webhooks; multi-tenant RBAC; SDKs; benchmark and calibration.
+OpenTrust is an early-stage project with a tested single-node deployment baseline. The automated checks cover core API behavior, authentication, persistence, container startup, and backup/restore. This does not mean the software has undergone an independent penetration test, production load test, or enterprise security certification.
 
-See [architecture](docs/architecture.md), [scoring](docs/scoring.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
+Areas for future development include:
 
-## Production note
+- PostgreSQL support and a robust database migration framework.
+- Multi-user authentication, role-based access control (RBAC), and tenant isolation.
+- Authenticated, scheduled threat-feed ingestion and feed-specific credentials.
+- More enrichment sources, STIX/MISP interoperability, and relationship/correlation views.
+- Indicator expiration, retention policies, and lifecycle management.
+- Built-in rate limiting, richer audit logging, metrics, and alerting.
+- Load testing, disaster-recovery exercises, and independent security assessment.
 
-This remains an early-development, single-node SQLite service. It has no PostgreSQL HA, migration framework, tenant isolation, per-user RBAC, per-source feed credentials, built-in rate limiting, retention controls, audit-log export, or verified backup/restore automation. Production mode adds application-level guardrails but is not a security certification. Deploy behind TLS, an authenticated and rate-limiting gateway, network restrictions, managed secrets, monitoring, and tested backups.
+## Documentation
 
-MIT license.
+- [Architecture](docs/architecture.md)
+- [Scoring model](docs/scoring.md)
+- [Security policy](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
+
+## License
+
+MIT
