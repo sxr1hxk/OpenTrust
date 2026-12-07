@@ -318,6 +318,27 @@ class Store:
             "failed_event_id": None,
         }
 
+    def audit_checkpoint(self) -> dict:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT id,event_hash FROM audit_events ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        return {
+            "schema_version": 4,
+            "event_id": int(row["id"]) if row else 0,
+            "event_hash": row["event_hash"] if row else "0" * 64,
+            "integrity": self.verify_audit_chain(),
+        }
+
+    def audit_checkpoint_matches(self, event_id: int, event_hash: str) -> bool:
+        if event_id == 0:
+            return event_hash == "0" * 64
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT event_hash FROM audit_events WHERE id=?", (event_id,)
+            ).fetchone()
+        return row is not None and row["event_hash"] == event_hash
+
     def audit_log(self, limit: int = 100) -> dict:
         with self.connect() as db:
             rows = db.execute(
