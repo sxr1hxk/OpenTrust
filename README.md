@@ -203,7 +203,7 @@ python scripts/ingest-jsonl.py \
   --file vendor-a.jsonl
 ```
 
-Each line should be an indicator object with `type` and `value`, plus optional `confidence`, `tags`, `reference`, and `note`. Use a source-bound managed `feed` key; remote ingestion requires HTTPS. Add `vendor-a` to `OPENTRUST_TRUSTED_SOURCES` if it should receive trusted-source scoring. Schedule the command with your host's cron or systemd timer and retrieve the key from a secrets manager.
+Each line should be an indicator object with `type` and `value`, plus optional `confidence`, `tags`, `reference`, and `note`. Use a source-bound managed `feed` key; remote ingestion requires HTTPS. Add `vendor-a` to `OPENTRUST_TRUSTED_SOURCES` if it should receive trusted-source scoring. Schedule the command with your host's cron or systemd timer and retrieve the key from a secrets manager. The command exits nonzero on transport errors or rejected records; previously accepted batches are not rolled back, so upstream feed jobs should be safe to rerun.
 
 ## Security model
 
