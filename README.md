@@ -67,7 +67,7 @@ Applications and analysts can submit, list, and look up indicators using the RES
 
 ### 5. Store data and support recovery
 
-The current implementation uses SQLite. It includes a persistent database, readiness checks, scripts for consistent backup/restore, and schema-v3 append-only evidence plus a hash-chained audit trail.
+The current implementation uses SQLite. It includes a persistent database, readiness checks, scripts for consistent backup/restore, and schema-v4 authenticated feed provenance, append-only evidence, and a hash-chained audit trail.
 
 ## What OpenTrust does not do
 
