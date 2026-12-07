@@ -250,6 +250,7 @@ def test_v2_audit_rows_upgrade_as_chain_valid_but_unbound(tmp_path):
         ).fetchone()
         details = json.loads(row[5])
         details.pop("evidence_sha256")
+        details.pop("evidence_digest_version", None)
         details_json = json.dumps(
             details, sort_keys=True, separators=(",", ":"), ensure_ascii=False
         )
