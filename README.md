@@ -193,6 +193,7 @@ OpenTrust includes application and container-level security controls:
 - Production mode requires separate write, read, and admin secrets.
 - Production secrets must be distinct, sufficiently long, non-placeholder, and high-diversity.
 - API key comparisons use constant-time comparison.
+- A bounded, thread-safe in-process sliding-window limiter returns HTTP 429 with `Retry-After`; health and readiness checks are exempt. The Nginx example adds an edge limit as a second layer.
 - Request models reject unexpected fields and apply input size and batch limits.
 - Optional feed-specific credentials bind each feed key to its configured source ID; a feed cannot submit evidence under another source name. Only authenticated feeds listed in `OPENTRUST_TRUSTED_SOURCES` can receive trusted-source weighting.
 - Successful writes append an audit event in the same database transaction. Evidence and audit rows reject ordinary updates/deletes, and each new audit event binds a digest of its evidence payload and indicator value. The admin-only `/admin/audit` endpoint verifies the local SHA-256 hash chain; actor identifiers are one-way API-key fingerprints, never raw keys. Legacy schema-v2 audit events remain chain-verifiable but are reported as unbound to the evidence payload.
