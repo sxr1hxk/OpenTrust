@@ -336,7 +336,7 @@ class Store:
     def _evidence(db: sqlite3.Connection, indicator_id: int) -> list[dict]:
         rows = db.execute("SELECT * FROM evidence WHERE indicator_id=? ORDER BY id",
                           (indicator_id,)).fetchall()
-        return [dict(row) | {"tags": json.loads(row["tags"])} for row in rows]
+        return [dict(row) | {"tags": json.loads(row["tags"]), "source_verified": bool(row["source_verified"])} for row in rows]
 
     def _get_row(self, db: sqlite3.Connection, kind: str, value: str):
         row = db.execute("SELECT * FROM indicators WHERE type=? AND value=?",
