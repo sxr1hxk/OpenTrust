@@ -14,7 +14,7 @@ base="${OPENTRUST_URL:-http://127.0.0.1:8000}"
 base="${base%/}"
 
 curl -fsS -X POST \
-  -H "X-Admin-Key: $OPENTRUST_ADMIN_KEY" \
+  -H "X-Admin-Key: $admin_key" \
   -H "Content-Type: application/json" \
   --data-binary "@$1" \
   "$base/admin/audit/checkpoint/verify"
