@@ -247,6 +247,9 @@ The restore script stops and restarts the service. Keep backups off the applicat
 | `OPENTRUST_ADMIN_KEY` | Separate admin API key |
 | `OPENTRUST_FEED_KEYS` | Optional JSON map of feed IDs to independent write secrets |
 | `OPENTRUST_TRUSTED_SOURCES` | Optional comma-separated feed IDs eligible for trusted-source weighting |
+| `OPENTRUST_RATE_LIMIT_REQUESTS` | Maximum requests per client per window (default: 120) |
+| `OPENTRUST_RATE_LIMIT_WINDOW_SECONDS` | Sliding-window duration in seconds (default: 60) |
+| `OPENTRUST_RATE_LIMIT_MAX_CLIENTS` | Maximum client buckets held in memory (default: 10000) |
 
 Example `.env` configuration for one authenticated feed:
 
