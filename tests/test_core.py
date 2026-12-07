@@ -190,7 +190,7 @@ def test_schema_v1_is_migrated_to_v5(tmp_path):
         db.execute("PRAGMA user_version=1")
     migrated = Store(str(path))
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
         assert db.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='audit_events'"
         ).fetchone()[0] == "audit_events"
@@ -296,7 +296,7 @@ def test_store_trusts_only_verified_configured_feed_sources(tmp_path, monkeypatc
     store.close()
 
 
-def test_v3_audit_digest_remains_valid_after_v4_migration(tmp_path):
+def test_v3_audit_digest_remains_valid_after_v5_migration(tmp_path):
     import hashlib
     import json
     import sqlite3
