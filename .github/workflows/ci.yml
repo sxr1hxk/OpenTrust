@@ -37,6 +37,7 @@ jobs:
             -e OPENTRUST_API_KEY=write-secret-0123456789-abcdefghijklmnopqrstuvwxyz \
             -e OPENTRUST_READ_API_KEY=read-secret-0123456789-abcdefghijklmnopqrstuvwxyz \
             -e OPENTRUST_ADMIN_KEY=admin-secret-0123456789-abcdefghijklmnopqrstuvwxyz \
+            -e OPENTRUST_AUDIT_SIGNING_KEY=audit-secret-0123456789-abcdefghijklmnopqrstuvwxyz \
             -e OPENTRUST_ALLOW_INSECURE_WRITES=false \
             -v opentrust-ci-data:/data opentrust:ci
           cleanup() {
@@ -57,6 +58,8 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-API-Key: write-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/v1/indicators)" = "401"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-API-Key: read-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/v1/indicators)" = "200"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Admin-Key: admin-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/admin/stats)" = "200"
+          checkpoint="$(curl -fsS -H 'X-Admin-Key: admin-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/admin/audit/checkpoint)"
+          printf '%s' "$checkpoint" | curl -fsS -X POST -H 'X-Admin-Key: admin-secret-0123456789-abcdefghijklmnopqrstuvwxyz' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8000/admin/audit/checkpoint/verify | grep -q '"matches":true'
           test "$(docker inspect --format '{{.Config.User}}' opentrust-ci)" = "appuser"
           docker restart opentrust-ci >/dev/null
           for attempt in $(seq 1 30); do
@@ -68,7 +71,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf 'OPENTRUST_PORT=8000\nOPENTRUST_API_KEY=%s\nOPENTRUST_READ_API_KEY=%s\nOPENTRUST_ADMIN_KEY=%s\n' \
+          printf 'OPENTRUST_PORT=8000\nOPENTRUST_API_KEY=%s\nOPENTRUST_READ_API_KEY=%s\nOPENTRUST_ADMIN_KEY=%s\nOPENTRUST_AUDIT_SIGNING_KEY=%s\n' \
+            "$(python -c 'import secrets; print(secrets.token_hex(32))')" \
             "$(python -c 'import secrets; print(secrets.token_hex(32))')" \
             "$(python -c 'import secrets; print(secrets.token_hex(32))')" \
             "$(python -c 'import secrets; print(secrets.token_hex(32))')" > .env
