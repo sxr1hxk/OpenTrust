@@ -39,7 +39,7 @@ def test_backup_outputs_do_not_collide_within_same_second(tmp_path):
             capture_output=True,
             text=True,
         )
-        outputs.append(result.stdout.strip().removeprefix("Backup created: "))
+        outputs.append(result.stdout.splitlines()[0].removeprefix("Backup created: "))
 
     assert len(set(outputs)) == 2
     assert all((tmp_path / output).is_file() for output in outputs)
