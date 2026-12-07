@@ -232,7 +232,7 @@ Create a consistent SQLite backup:
 scripts/backup.sh
 ```
 
-The script uses SQLite’s online backup API, verifies integrity and schema version before copying the snapshot to the host, and retains the newest 30 local backups by default. Set `OPENTRUST_BACKUP_RETENTION` to change that count. Off-host replication is not automatic.
+The script uses SQLite’s online backup API, verifies integrity and schema version before copying the snapshot to the host, and retains the newest 30 local backups by default. Set `OPENTRUST_BACKUP_RETENTION` to change that count. Off-host replication is not automatic. Older snapshots are pruned only after the new copy succeeds; invalid retention settings stop the operation.
 
 Restore a backup:
 
