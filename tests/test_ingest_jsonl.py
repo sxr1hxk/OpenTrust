@@ -30,7 +30,7 @@ def test_jsonl_ingestor_sends_source_bound_batches(tmp_path):
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, format, *args):
+        def log_message(self, format_string, *args):
             return
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
