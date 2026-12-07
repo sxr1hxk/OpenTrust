@@ -158,3 +158,26 @@ def test_admin_stats_requires_admin_key(client, monkeypatch):
     response = client.get("/admin/stats", headers={"x-admin-key": "admin-secret"})
     assert response.status_code == 200
     assert response.json() == {"indicators": 0}
+
+
+
+def test_admin_audit_is_protected_and_does_not_expose_api_keys(client, monkeypatch):
+    write_key = "audit-write-secret"
+    admin_key = "audit-admin-secret"
+    monkeypatch.setenv("OPENTRUST_API_KEY", write_key)
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", admin_key)
+    payload = {"type": "domain", "value": "audit-test.invalid", "source": "test"}
+    created = client.post(
+        "/v1/indicators", json=payload, headers={"X-API-Key": write_key}
+    )
+    assert created.status_code == 201
+    assert client.get("/admin/audit").status_code == 403
+    response = client.get("/admin/audit", headers={"X-Admin-Key": admin_key})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["integrity"]["valid"] is True
+    assert body["integrity"]["checked"] == 1
+    actor = body["events"][0]["actor"]
+    assert actor.startswith("key:")
+    assert write_key not in actor
+    assert body["events"][0]["details"]["type"] == "domain"
