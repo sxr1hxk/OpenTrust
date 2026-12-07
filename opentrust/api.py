@@ -4,13 +4,15 @@ import hmac
 import json
 import os
 import re
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .metrics import Metrics
 from .normalization import normalize
 from .ratelimit import RateLimiter
 from .store import Store
@@ -180,6 +182,7 @@ async def lifespan(app: FastAPI):
     _validate_production_config()
     _feed_keys()
     app.state.rate_limiter = RateLimiter.from_env()
+    app.state.metrics = Metrics()
     database = Store()
     app.state.store = database
     try:
@@ -198,6 +201,7 @@ app = FastAPI(title="OpenTrust API", version="0.1.0",
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    started = time.perf_counter()
     response = None
     if request.url.path not in {"/healthz", "/readyz"}:
         client_id = request.client.host if request.client else "unknown"
@@ -210,6 +214,11 @@ async def security_headers(request: Request, call_next):
             )
     if response is None:
         response = await call_next(request)
+    route = request.scope.get("route")
+    route_path = getattr(route, "path", "unmatched")
+    request.app.state.metrics.record(
+        request.method, route_path, response.status_code, time.perf_counter() - started
+    )
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -307,3 +316,12 @@ def stats(database: Store = Depends(get_store)):
 def audit(limit: int = Query(default=100, ge=1, le=500),
           database: Store = Depends(get_store)):
     return database.audit_log(limit)
+
+
+
+@app.get("/metrics", dependencies=[Depends(admin_key)])
+def metrics(request: Request):
+    return Response(
+        content=request.app.state.metrics.render(),
+        media_type="text/plain; version=0.0.4",
+    )
