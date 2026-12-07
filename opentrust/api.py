@@ -82,7 +82,7 @@ class APIKeyCreate(BaseModel):
 class AuditCheckpointIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: int = Field(ge=4, le=4)
+    schema_version: int = Field(ge=5, le=5)
     event_id: int = Field(ge=0)
     event_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     integrity: dict[str, bool | int | None]
