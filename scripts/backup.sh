@@ -29,8 +29,12 @@ if [ -z "$container" ]; then
 fi
 
 # Store the temporary snapshot on the persistent volume, then copy it to the host.
-backup_file="/data/.opentrust-backup-$stamp-$$.db"
+backup_file="/data/.opentrust-backup-$stamp-$.db"
+backup_complete=0
 cleanup() {
+  if [ "$backup_complete" -ne 1 ]; then
+    rm -f "$destination"
+  fi
   docker compose exec -T opentrust rm -f "$backup_file" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -48,7 +52,22 @@ finally:
     source.close()
 ' "$backup_file"
 
+docker compose exec -T opentrust python -c '
+import sqlite3
+import sys
+
+db = sqlite3.connect(sys.argv[1])
+try:
+    if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+        raise SystemExit("backup integrity check failed")
+    if db.execute("PRAGMA user_version").fetchone()[0] != 4:
+        raise SystemExit("backup schema version is unsupported")
+finally:
+    db.close()
+' "$backup_file"
+
 docker cp "$container:$backup_file" "$destination"
+backup_complete=1
 
 # Retain the newest N completed backups and remove older local snapshots.
 old_backups="$(ls -1t backups/opentrust-*.db 2>/dev/null | tail -n "+$((retention + 1))" || true)"
