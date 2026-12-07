@@ -12,6 +12,8 @@ class RateLimiter:
     def __init__(self, limit: int = 120, window_seconds: int = 60, max_clients: int = 10_000):
         if limit < 1 or window_seconds < 1 or max_clients < 1:
             raise ValueError("rate-limit settings must be positive integers")
+        if limit > 10_000 or window_seconds > 3_600 or max_clients > 100_000:
+            raise ValueError("rate-limit settings exceed supported bounds")
         self.limit = limit
         self.window_seconds = window_seconds
         self.max_clients = max_clients
