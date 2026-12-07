@@ -14,7 +14,7 @@ OpenTrust helps teams collect, normalize, investigate and share security indicat
 - Explainable deterministic triage score with human-readable reasons.
 - Append-only evidence records: source, confidence, tags, timestamp and optional reference/note.
 - Optional API-key protection for writes and admin-key protection for admin endpoint.
-- CLI, Dockerfile, OpenAPI docs and CI workflow.
+- CLI, Dockerfile, OpenAPI docs and CI workflow (Ruff + tests on Python 3.11/3.12 + Docker image build).
 
 ## Quickstart
 
@@ -56,9 +56,18 @@ Set `OPENTRUST_URL` and `OPENTRUST_API_KEY` to target a remote API.
 | `POST /v1/indicators` | Add evidence for an indicator |
 | `POST /v1/indicators/batch` | Add up to 100 indicators |
 | `GET /v1/indicators` | List indicators |
-| `GET /v1/indicators/{type}/{value}` | Indicator and evidence detail |
+| `GET /v1/indicators/{type}/{value}` | Indicator and evidence detail (URL values may contain encoded slashes) |
 | `GET /admin/stats` | Admin-key protected summary |
 | `GET /docs` | Interactive OpenAPI docs |
+
+## Tests
+
+```bash
+ruff check opentrust tests
+pytest
+```
+
+CI runs the lint and test suite on Python 3.11 and 3.12 and builds the Docker image.
 
 ## Configuration
 
