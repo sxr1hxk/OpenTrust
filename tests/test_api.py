@@ -347,3 +347,110 @@ def test_signed_audit_checkpoint_requires_signing_secret(client, monkeypatch):
         "/admin/audit/checkpoint", headers={"X-Admin-Key": "checkpoint-admin-secret"}
     )
     assert response.status_code == 503
+
+
+def test_managed_api_key_roles_feed_binding_and_revocation(client, monkeypatch):
+    admin_key = "managed-key-admin-secret"
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", admin_key)
+    monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "trusted-feed")
+    admin_headers = {"X-Admin-Key": admin_key}
+
+    read_created = client.post(
+        "/admin/api-keys", json={"name": "analyst", "role": "read"}, headers=admin_headers
+    )
+    assert read_created.status_code == 201
+    read_key = read_created.json()["api_key"]
+    assert read_created.json()["role"] == "read"
+    assert client.get("/v1/indicators", headers={"X-API-Key": read_key}).status_code == 200
+    assert client.post(
+        "/v1/indicators",
+        json={"type": "domain", "value": "read-only.invalid", "source": "analyst"},
+        headers={"X-API-Key": read_key},
+    ).status_code == 403
+
+    write_created = client.post(
+        "/admin/api-keys", json={"name": "automation", "role": "write"}, headers=admin_headers
+    )
+    assert write_created.status_code == 201
+    write_key = write_created.json()["api_key"]
+    written = client.post(
+        "/v1/indicators",
+        json={"type": "domain", "value": "managed-write.invalid", "source": "manual"},
+        headers={"X-API-Key": write_key},
+    )
+    assert written.status_code == 201
+    assert written.json()["evidence"][0]["source_verified"] is False
+    assert client.get("/v1/indicators", headers={"X-API-Key": write_key}).status_code == 200
+
+    feed_created = client.post(
+        "/admin/api-keys",
+        json={"name": "vendor feed", "role": "feed", "source": "trusted-feed"},
+        headers=admin_headers,
+    )
+    assert feed_created.status_code == 201
+    feed_key = feed_created.json()["api_key"]
+    feed_written = client.post(
+        "/v1/indicators",
+        json={
+            "type": "domain",
+            "value": "managed-feed.invalid",
+            "source": "trusted-feed",
+            "confidence": 0.9,
+            "tags": ["phishing"],
+        },
+        headers={"X-API-Key": feed_key},
+    )
+    assert feed_written.status_code == 201
+    assert feed_written.json()["evidence"][0]["source_verified"] is True
+    assert any(
+        "configured trusted source" in reason
+        for reason in feed_written.json()["assessment"]["reasons"]
+    )
+    assert client.post(
+        "/v1/indicators",
+        json={"type": "domain", "value": "feed-spoof.invalid", "source": "attacker"},
+        headers={"X-API-Key": feed_key},
+    ).status_code == 403
+
+    admin_created = client.post(
+        "/admin/api-keys", json={"name": "secondary-admin", "role": "admin"},
+        headers=admin_headers,
+    )
+    assert admin_created.status_code == 201
+    managed_admin_key = admin_created.json()["api_key"]
+    listed = client.get(
+        "/admin/api-keys", headers={"X-Admin-Key": managed_admin_key}
+    )
+    assert listed.status_code == 200
+    assert all("key_hash" not in item and "api_key" not in item for item in listed.json()["items"])
+
+    revoked = client.delete(
+        f"/admin/api-keys/{write_created.json()['id']}", headers=admin_headers
+    )
+    assert revoked.status_code == 200
+    assert client.post(
+        "/v1/indicators",
+        json={"type": "domain", "value": "revoked-key.invalid", "source": "manual"},
+        headers={"X-API-Key": write_key},
+    ).status_code == 401
+
+    audit = client.get("/admin/audit", headers=admin_headers).json()
+    assert audit["integrity"]["valid"] is True
+    assert any(event["event_type"] == "api_key.created" for event in audit["events"])
+    assert any(event["event_type"] == "api_key.revoked" for event in audit["events"])
+
+
+def test_managed_feed_key_requires_valid_source_id(client, monkeypatch):
+    admin_key = "managed-key-admin-secret"
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", admin_key)
+    headers = {"X-Admin-Key": admin_key}
+    missing = client.post(
+        "/admin/api-keys", json={"name": "bad-feed", "role": "feed"}, headers=headers
+    )
+    assert missing.status_code == 422
+    invalid = client.post(
+        "/admin/api-keys",
+        json={"name": "bad-feed", "role": "feed", "source": "not a valid source"},
+        headers=headers,
+    )
+    assert invalid.status_code == 422
