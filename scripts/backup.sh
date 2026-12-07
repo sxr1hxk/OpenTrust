@@ -53,7 +53,7 @@ docker cp "$container:$backup_file" "$destination"
 # Retain the newest N completed backups and remove older local snapshots.
 old_backups="$(ls -1t backups/opentrust-*.db 2>/dev/null | tail -n "+$((retention + 1))" || true)"
 if [ -n "$old_backups" ]; then
-  printf '%s\\n' "$old_backups" | while IFS= read -r old_backup; do
+  printf '%s\n' "$old_backups" | while IFS= read -r old_backup; do
     rm -f -- "$old_backup"
   done
 fi
