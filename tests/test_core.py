@@ -350,3 +350,35 @@ def test_v3_audit_digest_remains_valid_after_v5_migration(tmp_path):
     assert integrity["complete"] is True
     assert integrity["unbound_events"] == 0
     migrated.close()
+
+
+def test_managed_api_keys_store_only_hashes_and_revoke_append_only(tmp_path):
+    import hashlib
+    import sqlite3
+
+    store = Store(str(tmp_path / "managed-keys.db"))
+    created = store.create_api_key(
+        "feed key", "feed", "vendor-feed", actor="admin:test"
+    )
+    secret = created["api_key"]
+    assert len(secret) >= 60
+    assert store.lookup_api_key(secret)["role"] == "feed"
+    assert store.lookup_api_key(secret)["source"] == "vendor-feed"
+    assert "key_hash" not in created
+    listed = store.list_api_keys()
+    assert len(listed) == 1
+    assert "key_hash" not in listed[0]
+    with store.connect() as db:
+        row = db.execute("SELECT key_hash FROM api_keys WHERE id=?", (created["id"],)).fetchone()
+        assert row["key_hash"] == hashlib.sha256(secret.encode("ascii")).hexdigest()
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("DELETE FROM api_keys WHERE id=?", (created["id"],))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "UPDATE api_keys SET role='admin' WHERE id=?", (created["id"],)
+            )
+    assert store.revoke_api_key(created["id"], actor="admin:test") is True
+    assert store.lookup_api_key(secret) is None
+    assert store.revoke_api_key(created["id"], actor="admin:test") is False
+    assert store.verify_audit_chain()["valid"] is True
+    store.close()
