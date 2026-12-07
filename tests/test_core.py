@@ -43,7 +43,12 @@ def test_control_characters_are_rejected():
 
 
 def test_score_does_not_trust_client_supplied_source_label():
-    evidence = [{"confidence": 0.8, "source": "trusted-feed", "tags": ["phishing"]}]
+    evidence = [{
+        "confidence": 0.8,
+        "source": "trusted-feed",
+        "source_verified": True,
+        "tags": ["phishing"],
+    }]
     ordinary = score(evidence)
     trusted = score(evidence, trusted_sources={"trusted-feed"})
     assert trusted["score"] > ordinary["score"]
@@ -108,7 +113,7 @@ def test_schema_version_is_recorded(tmp_path):
     store = Store(str(path))
     store.close()
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
 
 
 def test_newer_database_schema_is_rejected(tmp_path):
@@ -168,7 +173,7 @@ def test_audit_chain_detects_modified_events(tmp_path):
     store.close()
 
 
-def test_schema_v1_is_migrated_to_v3(tmp_path):
+def test_schema_v1_is_migrated_to_v4(tmp_path):
     import sqlite3
 
     path = tmp_path / "legacy.db"
@@ -179,6 +184,7 @@ def test_schema_v1_is_migrated_to_v3(tmp_path):
         db.execute("DROP TRIGGER audit_events_no_delete")
         db.execute("DROP TRIGGER evidence_no_update")
         db.execute("DROP TRIGGER evidence_no_delete")
+        db.execute("ALTER TABLE evidence DROP COLUMN source_verified")
         db.execute("DROP TABLE audit_events")
         db.execute("PRAGMA user_version=1")
     migrated = Store(str(path))
@@ -237,6 +243,7 @@ def test_v2_audit_rows_upgrade_as_chain_valid_but_unbound(tmp_path):
         db.execute("DROP TRIGGER audit_events_no_update")
         db.execute("DROP TRIGGER evidence_no_update")
         db.execute("DROP TRIGGER evidence_no_delete")
+        db.execute("ALTER TABLE evidence DROP COLUMN source_verified")
         row = db.execute(
             """SELECT occurred_at,event_type,actor,object_type,object_id,details,previous_hash
             FROM audit_events WHERE id=1"""
@@ -263,4 +270,75 @@ def test_v2_audit_rows_upgrade_as_chain_valid_but_unbound(tmp_path):
     assert integrity["valid"] is True
     assert integrity["complete"] is False
     assert integrity["unbound_events"] == 1
+    migrated.close()
+
+
+
+def test_store_trusts_only_verified_configured_feed_sources(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "trusted-feed")
+    store = Store(str(tmp_path / "verified-feed.db"))
+    unverified = store.upsert(
+        "domain", "unverified.example", "trusted-feed", 0.8, ["phishing"]
+    )
+    verified = store.upsert(
+        "domain", "verified.example", "trusted-feed", 0.8, ["phishing"],
+        source_verified=True,
+    )
+    assert not any("trusted source" in reason for reason in unverified["assessment"]["reasons"])
+    assert any("configured trusted source" in reason for reason in verified["assessment"]["reasons"])
+    store.close()
+
+
+def test_v3_audit_digest_remains_valid_after_v4_migration(tmp_path):
+    import hashlib
+    import json
+    import sqlite3
+
+    path = tmp_path / "legacy-v3.db"
+    original = Store(str(path))
+    original.upsert("domain", "legacy.example", "feed", 0.7, [])
+    original.close()
+
+    with sqlite3.connect(path) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("DROP TRIGGER audit_events_no_update")
+        db.execute("DROP TRIGGER evidence_no_update")
+        db.execute("DROP TRIGGER evidence_no_delete")
+        event = db.execute("SELECT * FROM audit_events WHERE id=1").fetchone()
+        details = json.loads(event["details"])
+        details.pop("evidence_digest_version")
+        evidence = db.execute("SELECT * FROM evidence WHERE id=1").fetchone()
+        details["evidence_sha256"] = Store._evidence_digest(evidence)
+        details_json = json.dumps(
+            details, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        )
+        payload = Store._event_payload(
+            event["occurred_at"], event["event_type"], event["actor"],
+            event["object_type"], event["object_id"], details_json, event["previous_hash"],
+        )
+        event_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        db.execute(
+            "UPDATE audit_events SET details=?,event_hash=? WHERE id=1",
+            (details_json, event_hash),
+        )
+        db.execute("ALTER TABLE evidence DROP COLUMN source_verified")
+        db.execute("PRAGMA user_version=3")
+        db.execute("""
+            CREATE TRIGGER evidence_no_update BEFORE UPDATE ON evidence
+            BEGIN SELECT RAISE(ABORT, 'evidence records are append-only'); END
+        """)
+        db.execute("""
+            CREATE TRIGGER evidence_no_delete BEFORE DELETE ON evidence
+            BEGIN SELECT RAISE(ABORT, 'evidence records are append-only'); END
+        """)
+        db.execute("""
+            CREATE TRIGGER audit_events_no_update BEFORE UPDATE ON audit_events
+            BEGIN SELECT RAISE(ABORT, 'audit events are append-only'); END
+        """)
+
+    migrated = Store(str(path))
+    integrity = migrated.verify_audit_chain()
+    assert integrity["valid"] is True
+    assert integrity["complete"] is True
+    assert integrity["unbound_events"] == 0
     migrated.close()
