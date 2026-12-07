@@ -108,7 +108,7 @@ def test_schema_version_is_recorded(tmp_path):
     store = Store(str(path))
     store.close()
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
 
 
 def test_newer_database_schema_is_rejected(tmp_path):
@@ -132,7 +132,13 @@ def test_audit_chain_is_valid_and_events_are_append_only(tmp_path):
     store.upsert("domain", "example.com", "manual", 0.7, [], actor="key:0123456789abcdef")
     store.upsert("domain", "second.example", "feed", 0.8, [], actor="key:0123456789abcdef")
     result = store.audit_log(10)
-    assert result["integrity"] == {"valid": True, "checked": 2, "failed_event_id": None}
+    assert result["integrity"] == {
+        "valid": True,
+        "complete": True,
+        "unbound_events": 0,
+        "checked": 2,
+        "failed_event_id": None,
+    }
     assert result["events"][0]["event_type"] == "indicator.evidence_added"
     assert result["events"][0]["actor"] == "key:0123456789abcdef"
     assert result["events"][1]["previous_hash"] == result["events"][0]["event_hash"]
@@ -162,7 +168,7 @@ def test_audit_chain_detects_modified_events(tmp_path):
     store.close()
 
 
-def test_schema_v1_is_migrated_to_v2(tmp_path):
+def test_schema_v1_is_migrated_to_v3(tmp_path):
     import sqlite3
 
     path = tmp_path / "legacy.db"
@@ -171,12 +177,47 @@ def test_schema_v1_is_migrated_to_v2(tmp_path):
     with sqlite3.connect(path) as db:
         db.execute("DROP TRIGGER audit_events_no_update")
         db.execute("DROP TRIGGER audit_events_no_delete")
+        db.execute("DROP TRIGGER evidence_no_update")
+        db.execute("DROP TRIGGER evidence_no_delete")
         db.execute("DROP TABLE audit_events")
         db.execute("PRAGMA user_version=1")
     migrated = Store(str(path))
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
         assert db.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='audit_events'"
         ).fetchone()[0] == "audit_events"
     migrated.close()
+
+
+
+def test_evidence_is_append_only_and_audit_detects_tampering(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "tampered-evidence.db"
+    store = Store(str(path))
+    store.upsert("domain", "example.com", "manual", 0.7, [])
+    with sqlite3.connect(path) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("UPDATE evidence SET note='forged' WHERE id=1")
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("DELETE FROM evidence WHERE id=1")
+        db.execute("DROP TRIGGER evidence_no_update")
+        db.execute("UPDATE evidence SET note='forged' WHERE id=1")
+    integrity = store.verify_audit_chain()
+    assert integrity["valid"] is False
+    assert integrity["failed_event_id"] == 1
+    store.close()
+
+
+def test_audit_chain_detects_indicator_tampering(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "tampered-indicator.db"
+    store = Store(str(path))
+    store.upsert("domain", "example.com", "manual", 0.7, [])
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE indicators SET value='forged.example' WHERE id=1")
+    integrity = store.verify_audit_chain()
+    assert integrity["valid"] is False
+    assert integrity["failed_event_id"] == 1
