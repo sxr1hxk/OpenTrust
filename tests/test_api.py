@@ -33,6 +33,7 @@ def test_read_key_is_enforced_when_configured(client, monkeypatch):
 def test_production_configuration_fails_closed(client, monkeypatch):
     from opentrust.api import _validate_production_config
     monkeypatch.setenv("OPENTRUST_ENV", "production")
+    monkeypatch.delenv("OPENTRUST_ALLOW_INSECURE_WRITES", raising=False)
     monkeypatch.setenv("OPENTRUST_API_KEY", "a" * 40)
     monkeypatch.setenv("OPENTRUST_READ_API_KEY", "b" * 40)
     monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c" * 40)
