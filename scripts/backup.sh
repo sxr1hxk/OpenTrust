@@ -76,4 +76,5 @@ if [ -n "$old_backups" ]; then
     rm -f -- "$old_backup"
   done
 fi
-echo "Backup created: $destination (retaining up to $retention local backups)"
+echo "Backup created: $destination"
+echo "Local retention: keeping up to $retention backups"
