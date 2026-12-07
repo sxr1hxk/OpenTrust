@@ -221,3 +221,46 @@ def test_audit_chain_detects_indicator_tampering(tmp_path):
     integrity = store.verify_audit_chain()
     assert integrity["valid"] is False
     assert integrity["failed_event_id"] == 1
+
+
+def test_v2_audit_rows_upgrade_as_chain_valid_but_unbound(tmp_path):
+    import hashlib
+    import json
+    import sqlite3
+
+    path = tmp_path / "legacy-audit.db"
+    original = Store(str(path))
+    original.upsert("domain", "legacy.example", "manual", 0.7, [])
+    original.close()
+
+    with sqlite3.connect(path) as db:
+        db.execute("DROP TRIGGER audit_events_no_update")
+        db.execute("DROP TRIGGER evidence_no_update")
+        db.execute("DROP TRIGGER evidence_no_delete")
+        row = db.execute(
+            """SELECT occurred_at,event_type,actor,object_type,object_id,details,previous_hash
+            FROM audit_events WHERE id=1"""
+        ).fetchone()
+        details = json.loads(row[5])
+        details.pop("evidence_sha256")
+        details_json = json.dumps(
+            details, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        )
+        payload = json.dumps(
+            [row[0], row[1], row[2], row[3], row[4], details_json, row[6]],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        event_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        db.execute(
+            "UPDATE audit_events SET details=?,event_hash=? WHERE id=1",
+            (details_json, event_hash),
+        )
+        db.execute("PRAGMA user_version=2")
+
+    migrated = Store(str(path))
+    integrity = migrated.verify_audit_chain()
+    assert integrity["valid"] is True
+    assert integrity["complete"] is False
+    assert integrity["unbound_events"] == 1
+    migrated.close()
