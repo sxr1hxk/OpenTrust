@@ -11,6 +11,7 @@ import sys
 from collections.abc import Iterable
 from typing import TextIO
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 
@@ -28,6 +29,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--batch-size must be between 1 and 100")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
+    parsed_url = urlparse(args.url)
+    if parsed_url.scheme not in {"http", "https"} or not parsed_url.hostname:
+        parser.error("--url must be an absolute HTTP(S) URL")
+    if parsed_url.username or parsed_url.password:
+        parser.error("--url must not contain embedded credentials")
+    if parsed_url.scheme == "http" and parsed_url.hostname not in {
+        "localhost", "127.0.0.1", "::1"
+    }:
+        parser.error("HTTPS is required when sending API keys to a remote host")
     return args
 
 
@@ -61,11 +71,14 @@ def submit_batch(
     )
     with urlopen(request, timeout=timeout) as response:
         result = json.loads(response.read())
+    if not isinstance(result, dict):
+        raise ValueError("server returned an invalid batch response")
     accepted = int(result.get("accepted", 0))
     rejected = int(result.get("rejected", 0))
     errors = result.get("errors", [])
     if not isinstance(errors, list):
         raise ValueError("server returned an invalid errors field")
+    rejected = max(rejected, len(errors))
     return accepted, rejected, errors
 
 
