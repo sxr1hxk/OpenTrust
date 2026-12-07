@@ -21,7 +21,7 @@ jobs:
       - run: ruff check opentrust tests
       - run: pytest
       - name: Validate backup script syntax
-        run: sh -n scripts/backup.sh
+        run: sh -n scripts/backup.sh scripts/restore.sh
       - name: Validate Docker Compose configuration
         run: cp .env.example .env && docker compose config --quiet && rm .env
       - name: Build Docker image
@@ -96,3 +96,13 @@ jobs:
           ).fetchone()[0] == 1
           connection.close()
           PY
+          payload='{"type":"domain","value":"after-backup.invalid","source":"ci","confidence":0.9}'
+          curl -fsS -H "X-API-Key: $OPENTRUST_API_KEY" -H 'Content-Type: application/json' -d "$payload" http://127.0.0.1:8000/v1/indicators >/dev/null
+          scripts/restore.sh "$backup"
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/readyz >/dev/null; then break; fi
+            sleep 1
+          done
+          response="$(curl -fsS -H "X-API-Key: $OPENTRUST_READ_API_KEY" http://127.0.0.1:8000/v1/indicators)"
+          grep -q 'backup-test.invalid' <<< "$response"
+          ! grep -q 'after-backup.invalid' <<< "$response"
