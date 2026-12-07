@@ -10,6 +10,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENTRUST_API_KEY", raising=False)
     monkeypatch.delenv("OPENTRUST_ADMIN_KEY", raising=False)
     monkeypatch.delenv("OPENTRUST_READ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENTRUST_FEED_KEYS", raising=False)
+    monkeypatch.delenv("OPENTRUST_TRUSTED_SOURCES", raising=False)
     monkeypatch.delenv("OPENTRUST_ENV", raising=False)
     monkeypatch.setenv("OPENTRUST_ALLOW_INSECURE_WRITES", "true")
     with TestClient(app) as test_client:
@@ -183,3 +185,68 @@ def test_admin_audit_is_protected_and_does_not_expose_api_keys(client, monkeypat
     assert actor.startswith("key:")
     assert write_key not in actor
     assert body["events"][0]["details"]["type"] == "domain"
+
+
+
+def test_feed_key_binds_evidence_source_and_actor(client, monkeypatch):
+    feed_key = "feed-secret-0123456789-abcdefghijklmnopqrstuvwxyz"
+    admin_key = "audit-admin-secret"
+    monkeypatch.setenv("OPENTRUST_FEED_KEYS", '{"verified-feed":"' + feed_key + '"}')
+    monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "verified-feed")
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", admin_key)
+
+    payload = {"type": "domain", "value": "feed-test.invalid", "source": "verified-feed"}
+    created = client.post(
+        "/v1/indicators", json=payload, headers={"X-API-Key": feed_key}
+    )
+    assert created.status_code == 201
+    evidence = created.json()["evidence"][0]
+    assert evidence["source"] == "verified-feed"
+    assert evidence["source_verified"] == 1
+
+    mismatch = client.post(
+        "/v1/indicators",
+        json={"type": "domain", "value": "spoof-test.invalid", "source": "attacker"},
+        headers={"X-API-Key": feed_key},
+    )
+    assert mismatch.status_code == 403
+
+    audit = client.get("/admin/audit", headers={"X-Admin-Key": admin_key}).json()
+    assert audit["integrity"]["valid"] is True
+    assert audit["events"][0]["actor"] == "feed:verified-feed"
+    assert audit["events"][0]["details"]["evidence_digest_version"] == 2
+
+
+def test_global_write_key_cannot_claim_verified_feed_source(client, monkeypatch):
+    monkeypatch.setenv("OPENTRUST_API_KEY", "manual-write-key")
+    monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "verified-feed")
+    payload = {"type": "domain", "value": "spoofed-feed.invalid", "source": "verified-feed"}
+    response = client.post(
+        "/v1/indicators", json=payload, headers={"X-API-Key": "manual-write-key"}
+    )
+    assert response.status_code == 201
+    evidence = response.json()["evidence"][0]
+    assert evidence["source_verified"] == 0
+    assert not any("trusted source" in reason for reason in response.json()["assessment"]["reasons"])
+
+
+def test_production_feed_credentials_must_be_valid_and_trusted_sources_configured(client, monkeypatch):
+    from opentrust.api import _validate_production_config
+
+    monkeypatch.setenv("OPENTRUST_ENV", "production")
+    monkeypatch.delenv("OPENTRUST_ALLOW_INSECURE_WRITES", raising=False)
+    monkeypatch.setenv("OPENTRUST_API_KEY", "a1b2c3d4e5f60789" * 3)
+    monkeypatch.setenv("OPENTRUST_READ_API_KEY", "b2c3d4e5f60789a1" * 3)
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c3d4e5f60789a1b2" * 3)
+    monkeypatch.setenv("OPENTRUST_FEED_KEYS", '{"verified-feed":"short"}')
+    with pytest.raises(RuntimeError, match="feed secrets"):
+        _validate_production_config()
+
+    feed_key = "feed-secret-0123456789-abcdefghijklmnopqrstuvwxyz"
+    monkeypatch.setenv("OPENTRUST_FEED_KEYS", '{"verified-feed":"' + feed_key + '"}')
+    monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "verified-feed")
+    _validate_production_config()
+
+    monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "unknown-feed")
+    with pytest.raises(RuntimeError, match="trusted sources"):
+        _validate_production_config()
