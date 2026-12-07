@@ -435,8 +435,13 @@ def create_managed_api_key(
     request: Request,
     actor: str = Depends(admin_key),
 ):
-    return request.app.state.store.create_api_key(
+    created = request.app.state.store.create_api_key(
         payload.name, payload.role, payload.source, actor=actor
+    )
+    return JSONResponse(
+        content=created,
+        status_code=201,
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
     )
 
 
