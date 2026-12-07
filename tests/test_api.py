@@ -276,3 +276,15 @@ def test_api_rate_limit_returns_429_and_preserves_health_checks(client):
     assert second.headers["retry-after"]
     assert second.json() == {"detail": "rate limit exceeded"}
     assert client.get("/healthz").status_code == 200
+
+
+def test_metrics_endpoint_requires_admin_and_exposes_request_metrics(client, monkeypatch):
+    client.get("/healthz")
+    assert client.get("/metrics").status_code == 403
+    admin_key = "metrics-admin-secret"
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", admin_key)
+    response = client.get("/metrics", headers={"X-Admin-Key": admin_key})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "opentrust_http_requests_total" in response.text
+    assert '/healthz' in response.text
