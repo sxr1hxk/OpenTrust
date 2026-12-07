@@ -7,11 +7,11 @@ import re
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .metrics import Metrics
 from .normalization import normalize
@@ -45,6 +45,38 @@ class IndicatorIn(BaseModel):
         if any(not tag for tag in cleaned):
             raise ValueError("tags must not be blank")
         return cleaned
+
+
+class APIKeyCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=128)
+    role: Literal["read", "write", "admin", "feed"]
+    source: str | None = Field(default=None, max_length=128)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
+    @field_validator("source")
+    @classmethod
+    def strip_source(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+    @model_validator(mode="after")
+    def validate_feed_source(self):
+        if self.role == "feed" and not self.source:
+            raise ValueError("feed API keys require a source ID")
+        if self.role != "feed" and self.source is not None:
+            raise ValueError("only feed API keys may have a source ID")
+        return self
 
 
 class AuditCheckpointIn(BaseModel):
@@ -142,21 +174,39 @@ def _validate_production_config() -> None:
         raise RuntimeError("trusted sources must have configured feed credentials")
 
 
-def api_key(x_api_key: str | None = Header(default=None)) -> dict:
+def api_key(
+    request: Request, x_api_key: str | None = Header(default=None)
+) -> dict:
     expected = os.getenv("OPENTRUST_API_KEY")
     feeds = _feed_keys()
     if expected and x_api_key and x_api_key.isascii() and expected.isascii() and hmac.compare_digest(x_api_key, expected):
         fingerprint = hashlib.sha256(x_api_key.encode("utf-8")).hexdigest()[:16]
         return {"actor": f"key:{fingerprint}", "source": None, "source_verified": False}
-    if not expected and not feeds:
+    if x_api_key and x_api_key.isascii():
+        for source, secret in feeds.items():
+            if hmac.compare_digest(x_api_key, secret):
+                return {"actor": f"feed:{source}", "source": source, "source_verified": True}
+        managed = request.app.state.store.lookup_api_key(x_api_key)
+        if managed:
+            if managed["role"] == "read":
+                raise HTTPException(status_code=403, detail="write permission required")
+            if managed["role"] == "feed":
+                return {
+                    "actor": f"managed-feed:{managed['id']}",
+                    "source": managed["source"],
+                    "source_verified": True,
+                }
+            return {
+                "actor": f"managed-api-key:{managed['id']}",
+                "source": None,
+                "source_verified": False,
+            }
+    if not x_api_key:
+        if expected or feeds or request.app.state.store.has_active_api_keys():
+            raise HTTPException(status_code=401, detail="invalid or missing API key")
         if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").strip().casefold() in {"1", "true", "yes"}:
             return {"actor": "development-bypass", "source": None, "source_verified": False}
         raise HTTPException(status_code=503, detail="writes disabled: configure OPENTRUST_API_KEY")
-    for source, secret in feeds.items():
-        if x_api_key and x_api_key.isascii() and hmac.compare_digest(x_api_key, secret):
-            return {"actor": f"feed:{source}", "source": source, "source_verified": True}
-    if not x_api_key:
-        raise HTTPException(status_code=401, detail="invalid or missing API key")
     raise HTTPException(status_code=401, detail="invalid or missing API key")
 
 
@@ -170,30 +220,44 @@ def _evidence_source(requested_source: str, identity: dict) -> str:
     return authenticated_source or requested_source
 
 
-def read_key(x_api_key: str | None = Header(default=None)) -> None:
+def read_key(
+    request: Request, x_api_key: str | None = Header(default=None)
+) -> str:
     expected = os.getenv("OPENTRUST_READ_API_KEY")
-    if not expected and not _production():
-        return
-    if (
-        not expected
-        or not x_api_key
-        or not expected.isascii()
-        or not x_api_key.isascii()
-        or not hmac.compare_digest(x_api_key, expected)
-    ):
-        raise HTTPException(status_code=401, detail="invalid or missing read API key")
+    if x_api_key and expected and x_api_key.isascii() and expected.isascii() and hmac.compare_digest(x_api_key, expected):
+        return "environment-read-key"
+    if x_api_key and x_api_key.isascii():
+        managed = request.app.state.store.lookup_api_key(x_api_key)
+        if managed:
+            if managed["role"] in {"read", "write", "admin"}:
+                return f"managed-api-key:{managed['id']}"
+            raise HTTPException(status_code=403, detail="read permission required")
+    if not expected and not _production() and not request.app.state.store.has_active_api_keys():
+        return "development-read-bypass"
+    if not expected and _production():
+        raise HTTPException(status_code=503, detail="reads disabled: configure OPENTRUST_READ_API_KEY")
+    raise HTTPException(status_code=401, detail="invalid or missing read API key")
 
 
-def admin_key(x_admin_key: str | None = Header(default=None)) -> None:
+def admin_key(
+    request: Request, x_admin_key: str | None = Header(default=None)
+) -> str:
     expected = os.getenv("OPENTRUST_ADMIN_KEY")
     if (
-        not expected
-        or not x_admin_key
-        or not expected.isascii()
-        or not x_admin_key.isascii()
-        or not hmac.compare_digest(x_admin_key, expected)
+        expected
+        and x_admin_key
+        and expected.isascii()
+        and x_admin_key.isascii()
+        and hmac.compare_digest(x_admin_key, expected)
     ):
-        raise HTTPException(status_code=403, detail="admin access not configured or denied")
+        fingerprint = hashlib.sha256(x_admin_key.encode("ascii")).hexdigest()[:16]
+        return f"admin:environment:{fingerprint}"
+    if x_admin_key and x_admin_key.isascii():
+        managed = request.app.state.store.lookup_api_key(x_admin_key)
+        if managed and managed["role"] == "admin":
+            return f"admin:managed-key:{managed['id']}"
+    raise HTTPException(status_code=403, detail="admin access not configured or denied")
+
 
 
 @asynccontextmanager
@@ -338,6 +402,31 @@ def audit(limit: int = Query(default=100, ge=1, le=500),
           database: Store = Depends(get_store)):
     return database.audit_log(limit)
 
+
+
+@app.post("/admin/api-keys", status_code=201)
+def create_managed_api_key(
+    payload: APIKeyCreate,
+    request: Request,
+    actor: str = Depends(admin_key),
+):
+    return request.app.state.store.create_api_key(
+        payload.name, payload.role, payload.source, actor=actor
+    )
+
+
+@app.get("/admin/api-keys")
+def list_managed_api_keys(request: Request, actor: str = Depends(admin_key)):
+    return {"items": request.app.state.store.list_api_keys()}
+
+
+@app.delete("/admin/api-keys/{key_id}")
+def revoke_managed_api_key(
+    key_id: int, request: Request, actor: str = Depends(admin_key)
+):
+    if not request.app.state.store.revoke_api_key(key_id, actor=actor):
+        raise HTTPException(status_code=404, detail="API key not found or already revoked")
+    return {"id": key_id, "revoked": True}
 
 
 @app.get("/metrics", dependencies=[Depends(admin_key)])
