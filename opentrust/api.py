@@ -50,12 +50,15 @@ def _production() -> bool:
 def _validate_production_config() -> None:
     if not _production():
         return
-    if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").casefold() in {"1", "true", "yes"}:
+    if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").strip().casefold() in {"1", "true", "yes"}:
         raise RuntimeError("OPENTRUST_ALLOW_INSECURE_WRITES is forbidden in production")
     names = ("OPENTRUST_API_KEY", "OPENTRUST_READ_API_KEY", "OPENTRUST_ADMIN_KEY")
     values = [os.getenv(name, "") for name in names]
     if any(len(value) < 32 or value.strip() != value or any(char.isspace() for char in value) for value in values):
-        raise RuntimeError("production requires API, read and admin keys of at least 32 characters")
+        raise RuntimeError("production requires API, read and admin keys of at least 32 characters with no whitespace")
+    placeholders = ("replace", "change", "your", "example", "placeholder")
+    if any(len(set(value)) < 12 or value.casefold().startswith(placeholders) for value in values):
+        raise RuntimeError("production secrets must be high-entropy values, not placeholders")
     if len(set(values)) != len(values):
         raise RuntimeError("production API, read and admin keys must be distinct")
 

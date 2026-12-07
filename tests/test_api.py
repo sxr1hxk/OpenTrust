@@ -35,19 +35,23 @@ def test_production_configuration_fails_closed(client, monkeypatch):
     from opentrust.api import _validate_production_config
     monkeypatch.setenv("OPENTRUST_ENV", "production")
     monkeypatch.delenv("OPENTRUST_ALLOW_INSECURE_WRITES", raising=False)
-    monkeypatch.setenv("OPENTRUST_API_KEY", "a" * 40)
-    monkeypatch.setenv("OPENTRUST_READ_API_KEY", "b" * 40)
-    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c" * 40)
+    monkeypatch.setenv("OPENTRUST_API_KEY", "a1b2c3d4e5f60789" * 3)
+    monkeypatch.setenv("OPENTRUST_READ_API_KEY", "b2c3d4e5f60789a1" * 3)
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c3d4e5f60789a1b2" * 3)
     _validate_production_config()
-    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "b" * 40)
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "b2c3d4e5f60789a1" * 3)
     with pytest.raises(RuntimeError, match="distinct"):
         _validate_production_config()
     monkeypatch.setenv("OPENTRUST_ADMIN_KEY", " " + "d" * 40)
     with pytest.raises(RuntimeError, match="32 characters"):
         _validate_production_config()
-    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c" * 40)
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c3d4e5f60789a1b2" * 3)
     monkeypatch.setenv("OPENTRUST_ALLOW_INSECURE_WRITES", "true")
     with pytest.raises(RuntimeError, match="forbidden"):
+        _validate_production_config()
+    monkeypatch.delenv("OPENTRUST_ALLOW_INSECURE_WRITES")
+    monkeypatch.setenv("OPENTRUST_API_KEY", "REPLACE_WITH_A_RANDOM_SECRET_VALUE_LONGER_THAN_32")
+    with pytest.raises(RuntimeError, match="placeholders"):
         _validate_production_config()
 
 

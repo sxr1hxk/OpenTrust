@@ -35,7 +35,7 @@ A hardened single-node Docker Compose baseline is provided. Copy `.env.example` 
 
 ## Production mode
 
-Set `OPENTRUST_ENV=production`. Startup fails closed unless `OPENTRUST_API_KEY`, `OPENTRUST_READ_API_KEY`, and `OPENTRUST_ADMIN_KEY` are each independently generated, distinct, and at least 32 characters. The insecure write bypass is forbidden. Swagger, ReDoc and OpenAPI endpoints are disabled in production. Use a managed secret store; never commit secrets or bake them into images.
+Set `OPENTRUST_ENV=production`. Startup fails closed unless `OPENTRUST_API_KEY`, `OPENTRUST_READ_API_KEY`, and `OPENTRUST_ADMIN_KEY` are distinct, at least 32 characters, contain no whitespace, and are not obvious placeholders or low-diversity strings. Generate each independently with a cryptographically secure generator; the example `.env` values are intentionally rejected. The insecure write bypass is forbidden. Swagger, ReDoc and OpenAPI endpoints are disabled in production. Use a managed secret store; never commit secrets or bake them into images.
 
 This does not replace TLS, a rate-limiting reverse proxy/API gateway, network isolation, monitoring, tested backups and restore drills. The service remains single-node SQLite and is not yet a hardened multi-tenant platform.
 
