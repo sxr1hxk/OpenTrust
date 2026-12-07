@@ -100,3 +100,24 @@ def test_store_expands_home_directory_path(tmp_path, monkeypatch):
     store = Store("~/opentrust-test.db")
     assert (home / "opentrust-test.db").exists()
     store.close()
+
+def test_schema_version_is_recorded(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "versioned.db"
+    store = Store(str(path))
+    store.close()
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+
+
+def test_newer_database_schema_is_rejected(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "future.db"
+    store = Store(str(path))
+    store.close()
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA user_version=99")
+    with pytest.raises(RuntimeError, match="newer than this"):
+        Store(str(path))

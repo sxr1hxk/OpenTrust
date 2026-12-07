@@ -4,18 +4,22 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .normalization import normalize
 from .store import Store
 
 
 class IndicatorIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     type: str = Field(min_length=1, max_length=16)
     value: str = Field(min_length=1, max_length=2048)
     source: str = Field(min_length=1, max_length=128)
     confidence: float = Field(default=0.5, ge=0, le=1)
-    tags: list[str] = Field(default_factory=list, max_length=30)
+    tags: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(default_factory=list, max_length=30)
     reference: str | None = Field(default=None, max_length=2048)
     note: str | None = Field(default=None, max_length=2000)
 

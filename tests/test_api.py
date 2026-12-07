@@ -68,6 +68,20 @@ def test_write_key_is_enforced_when_configured(client, monkeypatch):
     assert response.json()["evidence"][0]["source"] == "test"
 
 
+def test_unknown_payload_fields_are_rejected(client):
+    response = client.post("/v1/indicators", json={
+        "type": "domain", "value": "example.com", "source": "test", "confidnce": 0.9,
+    })
+    assert response.status_code == 422
+
+
+def test_oversized_tag_is_rejected(client):
+    response = client.post("/v1/indicators", json={
+        "type": "domain", "value": "example.com", "source": "test", "tags": ["x" * 65],
+    })
+    assert response.status_code == 422
+
+
 def test_invalid_payload_is_rejected(client):
     response = client.post("/v1/indicators", json={
         "type": "domain", "value": "bad..domain", "source": "test",

@@ -9,7 +9,7 @@ OpenTrust is an early-stage, open-source threat-intelligence service that collec
 ## Capabilities
 
 - REST API for indicator submission, lookup, listing and bounded batch ingestion.
-- SQLite persistence, evidence history and explainable triage.
+- SQLite persistence with schema versioning, evidence history and explainable triage.
 - Domain, URL, IP, email and SHA-256 normalization.
 - Fail-closed write authentication by default; production mode requires separate read, write and admin secrets.
 - Security response headers, non-cacheable responses and disabled interactive API docs in production mode.

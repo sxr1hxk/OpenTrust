@@ -58,23 +58,36 @@ class Store:
         with self.connect() as db:
             if not self._uri:
                 db.execute("PRAGMA journal_mode=WAL")
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS indicators (
-                    id INTEGER PRIMARY KEY, type TEXT NOT NULL, value TEXT NOT NULL,
-                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-                    score REAL NOT NULL DEFAULT 0, level TEXT NOT NULL DEFAULT 'low',
-                    UNIQUE(type, value)
-                );
-                CREATE TABLE IF NOT EXISTS evidence (
-                    id INTEGER PRIMARY KEY,
-                    indicator_id INTEGER NOT NULL REFERENCES indicators(id) ON DELETE CASCADE,
-                    source TEXT NOT NULL, confidence REAL NOT NULL, tags TEXT NOT NULL,
-                    reference TEXT, note TEXT, observed_at TEXT NOT NULL, created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_evidence_indicator ON evidence(indicator_id);
-                CREATE INDEX IF NOT EXISTS idx_indicators_type ON indicators(type);
-                CREATE INDEX IF NOT EXISTS idx_indicators_updated ON indicators(updated_at DESC);
-            """)
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > 1:
+                raise RuntimeError(
+                    f"database schema version {version} is newer than this OpenTrust release"
+                )
+            if version < 1:
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS indicators (
+                        id INTEGER PRIMARY KEY, type TEXT NOT NULL, value TEXT NOT NULL,
+                        created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                        score REAL NOT NULL DEFAULT 0, level TEXT NOT NULL DEFAULT 'low',
+                        UNIQUE(type, value)
+                    )
+                """)
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS evidence (
+                        id INTEGER PRIMARY KEY,
+                        indicator_id INTEGER NOT NULL REFERENCES indicators(id) ON DELETE CASCADE,
+                        source TEXT NOT NULL, confidence REAL NOT NULL, tags TEXT NOT NULL,
+                        reference TEXT, note TEXT, observed_at TEXT NOT NULL, created_at TEXT NOT NULL
+                    )
+                """)
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_evidence_indicator ON evidence(indicator_id)"
+                )
+                db.execute("CREATE INDEX IF NOT EXISTS idx_indicators_type ON indicators(type)")
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_indicators_updated ON indicators(updated_at DESC)"
+                )
+                db.execute("PRAGMA user_version=1")
 
     @staticmethod
     def _evidence(db: sqlite3.Connection, indicator_id: int) -> list[dict]:
