@@ -134,3 +134,26 @@ def test_jsonl_ingestor_requires_feed_key(tmp_path):
     )
     assert result.returncode == 2
     assert "Set OPENTRUST_FEED_API_KEY" in result.stderr
+
+
+def test_jsonl_ingestor_rejects_remote_http_urls(tmp_path):
+    feed = tmp_path / "empty.jsonl"
+    feed.write_text("", encoding="utf-8")
+    script = Path(__file__).resolve().parents[1] / "scripts" / "ingest-jsonl.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--url",
+            "http://feed.example.com",
+            "--source",
+            "vendor-a",
+            "--file",
+            str(feed),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+    assert "HTTPS is required" in result.stderr
