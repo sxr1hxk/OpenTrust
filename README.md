@@ -247,6 +247,15 @@ The restore script stops and restarts the service. Keep backups off the applicat
 | `OPENTRUST_ADMIN_KEY` | Separate admin API key |
 | `OPENTRUST_FEED_KEYS` | Optional JSON map of feed IDs to independent write secrets |
 | `OPENTRUST_TRUSTED_SOURCES` | Optional comma-separated feed IDs eligible for trusted-source weighting |
+
+Example `.env` configuration for one authenticated feed:
+
+```dotenv
+OPENTRUST_FEED_KEYS='{"vendor-a":"replace-with-a-long-random-secret"}'
+OPENTRUST_TRUSTED_SOURCES=vendor-a
+```
+
+Generate a separate high-entropy secret for every feed. Only list feeds in `OPENTRUST_TRUSTED_SOURCES` after you have reviewed and chosen to trust them.
 | `OPENTRUST_ENV` | Set to `production` to enable strict production checks |
 | `OPENTRUST_ALLOW_INSECURE_WRITES` | Local-only development bypass; never enable in production |
 | `OPENTRUST_URL` | Base URL used by the CLI (default: localhost) |
