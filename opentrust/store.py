@@ -375,8 +375,13 @@ class Store:
             ).fetchone()
         return dict(row) if row else None
 
-    def create_api_key(self, name: str, role: str, source: str | None = None,
-                       actor: str = "unknown") -> dict:
+    def create_api_key(
+        self,
+        name: str,
+        role: str,
+        source: str | None = None,
+        actor: str = "unknown",
+    ) -> dict:
         if role not in {"read", "write", "admin", "feed"}:
             raise ValueError("unsupported API key role")
         if role == "feed" and not source:
@@ -394,7 +399,11 @@ class Store:
             )
             key_id = int(cursor.lastrowid)
             self._append_audit_event(
-                db, "api_key.created", actor, "api_key", key_id,
+                db,
+                "api_key.created",
+                actor,
+                "api_key",
+                key_id,
                 {"name": name, "role": role, "source": source},
             )
         return {
@@ -426,7 +435,11 @@ class Store:
             stamp = timestamp()
             db.execute("UPDATE api_keys SET revoked_at=? WHERE id=?", (stamp, key_id))
             self._append_audit_event(
-                db, "api_key.revoked", actor, "api_key", key_id,
+                db,
+                "api_key.revoked",
+                actor,
+                "api_key",
+                key_id,
                 {"name": row["name"], "role": row["role"], "source": row["source"]},
             )
         return True
