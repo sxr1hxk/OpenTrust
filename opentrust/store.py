@@ -1,4 +1,5 @@
-"""SQLite persistence with append-only evidence and parameterized SQL."""
+"""SQLite persistence with append-only evidence and hash-chained audit events."""
+import hashlib
 import json
 import os
 import sqlite3
@@ -59,7 +60,7 @@ class Store:
             if not self._uri:
                 db.execute("PRAGMA journal_mode=WAL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 1:
+            if version > 2:
                 raise RuntimeError(
                     f"database schema version {version} is newer than this OpenTrust release"
                 )
@@ -88,6 +89,115 @@ class Store:
                     "CREATE INDEX IF NOT EXISTS idx_indicators_updated ON indicators(updated_at DESC)"
                 )
                 db.execute("PRAGMA user_version=1")
+            if version < 2:
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS audit_events (
+                        id INTEGER PRIMARY KEY,
+                        occurred_at TEXT NOT NULL,
+                        event_type TEXT NOT NULL,
+                        actor TEXT NOT NULL,
+                        object_type TEXT NOT NULL,
+                        object_id INTEGER NOT NULL,
+                        details TEXT NOT NULL,
+                        previous_hash TEXT NOT NULL,
+                        event_hash TEXT NOT NULL UNIQUE
+                    )
+                """)
+                db.execute("""
+                    CREATE TRIGGER IF NOT EXISTS audit_events_no_update
+                    BEFORE UPDATE ON audit_events
+                    BEGIN
+                        SELECT RAISE(ABORT, 'audit events are append-only');
+                    END
+                """)
+                db.execute("""
+                    CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
+                    BEFORE DELETE ON audit_events
+                    BEGIN
+                        SELECT RAISE(ABORT, 'audit events are append-only');
+                    END
+                """)
+                db.execute("PRAGMA user_version=2")
+
+    @staticmethod
+    def _event_payload(
+        occurred_at: str,
+        event_type: str,
+        actor: str,
+        object_type: str,
+        object_id: int,
+        details: str,
+        previous_hash: str,
+    ) -> str:
+        return json.dumps(
+            [occurred_at, event_type, actor, object_type, object_id, details, previous_hash],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+    @classmethod
+    def _append_audit_event(
+        cls,
+        db: sqlite3.Connection,
+        event_type: str,
+        actor: str,
+        object_type: str,
+        object_id: int,
+        details: dict,
+    ) -> None:
+        occurred_at = timestamp()
+        details_json = json.dumps(details, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        previous = db.execute(
+            "SELECT event_hash FROM audit_events ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        previous_hash = previous["event_hash"] if previous else "0" * 64
+        payload = cls._event_payload(
+            occurred_at, event_type, actor, object_type, object_id, details_json, previous_hash
+        )
+        event_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        db.execute(
+            """INSERT INTO audit_events(
+                occurred_at,event_type,actor,object_type,object_id,details,previous_hash,event_hash
+            ) VALUES(?,?,?,?,?,?,?,?)""",
+            (occurred_at, event_type, actor, object_type, object_id, details_json,
+             previous_hash, event_hash),
+        )
+
+    def verify_audit_chain(self) -> dict:
+        with self.connect() as db:
+            rows = db.execute("SELECT * FROM audit_events ORDER BY id").fetchall()
+        previous_hash = "0" * 64
+        for row in rows:
+            if row["previous_hash"] != previous_hash:
+                return {
+                    "valid": False,
+                    "checked": row["id"] - 1,
+                    "failed_event_id": row["id"],
+                }
+            payload = self._event_payload(
+                row["occurred_at"], row["event_type"], row["actor"], row["object_type"],
+                row["object_id"], row["details"], row["previous_hash"],
+            )
+            expected_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+            if row["event_hash"] != expected_hash:
+                return {
+                    "valid": False,
+                    "checked": row["id"],
+                    "failed_event_id": row["id"],
+                }
+            previous_hash = row["event_hash"]
+        return {"valid": True, "checked": len(rows), "failed_event_id": None}
+
+    def audit_log(self, limit: int = 100) -> dict:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM audit_events ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        events = [
+            dict(row) | {"details": json.loads(row["details"])}
+            for row in reversed(rows)
+        ]
+        return {"events": events, "integrity": self.verify_audit_chain()}
 
     @staticmethod
     def _evidence(db: sqlite3.Connection, indicator_id: int) -> list[dict]:
@@ -105,7 +215,9 @@ class Store:
         item["assessment"] = self._score(item["evidence"])
         return item
 
-    def upsert(self, kind, value, source, confidence, tags, reference=None, note=None):
+    def upsert(
+        self, kind, value, source, confidence, tags, reference=None, note=None, actor="unknown"
+    ):
         stamp = timestamp()
         with self.connect() as db:
             db.execute("""INSERT INTO indicators(type,value,created_at,updated_at)
@@ -113,13 +225,25 @@ class Store:
                 DO UPDATE SET updated_at=excluded.updated_at""", (kind, value, stamp, stamp))
             row = db.execute("SELECT id FROM indicators WHERE type=? AND value=?",
                              (kind, value)).fetchone()
-            db.execute("""INSERT INTO evidence(
+            evidence_cursor = db.execute("""INSERT INTO evidence(
                 indicator_id,source,confidence,tags,reference,note,observed_at,created_at
                 ) VALUES(?,?,?,?,?,?,?,?)""",
                 (row["id"], source, confidence, json.dumps(tags), reference, note, stamp, stamp))
             assessment = self._score(self._evidence(db, row["id"]))
             db.execute("UPDATE indicators SET score=?,level=?,updated_at=? WHERE id=?",
                        (assessment["score"], assessment["level"], stamp, row["id"]))
+            self._append_audit_event(
+                db,
+                "indicator.evidence_added",
+                actor,
+                "indicator",
+                row["id"],
+                {
+                    "evidence_id": evidence_cursor.lastrowid,
+                    "type": kind,
+                    "value_sha256": hashlib.sha256(value.encode("utf-8")).hexdigest(),
+                },
+            )
             return self._get_row(db, kind, value)
 
     def get(self, kind, value):
