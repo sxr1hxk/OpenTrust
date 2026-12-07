@@ -23,11 +23,11 @@ def normalize(kind: str, value: str) -> str:
     if not isinstance(kind, str) or not isinstance(value, str):
         raise TypeError("type and value must be strings")
     kind = kind.strip().lower()
+    if any(ord(char) < 32 for char in value):
+        raise ValueError("control characters are not accepted")
     value = value.strip()
     if not value or len(value) > 2048:
         raise ValueError("value must contain 1..2048 characters")
-    if any(ord(char) < 32 for char in value):
-        raise ValueError("control characters are not accepted")
     if kind == "domain":
         return normalize_domain(value)
     if kind in ("ipv4", "ipv6"):
