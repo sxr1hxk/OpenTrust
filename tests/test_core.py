@@ -42,11 +42,13 @@ def test_control_characters_are_rejected():
         normalize("domain", "example.com\n")
 
 
-def test_score_explains_triage_not_verdict():
-    result = score([{"confidence": 0.8, "source": "trusted-feed", "tags": ["phishing"]}])
-    assert result["score"] > 0
-    assert any("high-risk" in reason for reason in result["reasons"])
-    assert "triage only" in result["reasons"][-1]
+def test_score_does_not_trust_client_supplied_source_label():
+    evidence = [{"confidence": 0.8, "source": "trusted-feed", "tags": ["phishing"]}]
+    ordinary = score(evidence)
+    trusted = score(evidence, trusted_sources={"trusted-feed"})
+    assert trusted["score"] > ordinary["score"]
+    assert not any("trusted source" in reason for reason in ordinary["reasons"])
+    assert any("configured trusted source" in reason for reason in trusted["reasons"])
 
 
 def test_empty_score_is_low_and_explained():
@@ -63,6 +65,7 @@ def test_evidence_is_appended_and_indicator_is_deduplicated(tmp_path):
     assert first["id"] == second["id"]
     assert len(second["evidence"]) == 2
     assert store.count() == 1
+    store.close()
 
 
 def test_memory_database_persists_across_operations():
@@ -79,3 +82,12 @@ def test_store_uses_parameterized_values(tmp_path):
     store.upsert("domain", value, "test", 0.5, [])
     assert store.get("domain", value)["value"] == value
     assert store.count() == 1
+    store.close()
+
+
+def test_store_trusts_only_configured_source_ids(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "verified-feed,internal")
+    store = Store(str(tmp_path / "trusted.db"))
+    result = store.upsert("domain", "example.com", "VERIFIED-FEED", 0.8, [])
+    assert any("configured trusted source" in reason for reason in result["assessment"]["reasons"])
+    store.close()

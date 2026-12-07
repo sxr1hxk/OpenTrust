@@ -42,7 +42,11 @@ def get_store(request: Request) -> Store:
 
 def api_key(x_api_key: str | None = Header(default=None)) -> None:
     expected = os.getenv("OPENTRUST_API_KEY")
-    if expected and (not x_api_key or not hmac.compare_digest(x_api_key, expected)):
+    if not expected:
+        if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").casefold() in {"1", "true", "yes"}:
+            return
+        raise HTTPException(status_code=503, detail="writes disabled: configure OPENTRUST_API_KEY")
+    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
         raise HTTPException(status_code=401, detail="invalid or missing API key")
 
 
@@ -62,12 +66,9 @@ async def lifespan(app: FastAPI):
         database.close()
 
 
-app = FastAPI(
-    title="OpenTrust API",
-    version="0.1.0",
-    description="Evidence-first threat intelligence; scores are triage signals.",
-    lifespan=lifespan,
-)
+app = FastAPI(title="OpenTrust API", version="0.1.0",
+              description="Evidence-first threat intelligence; scores are triage signals.",
+              lifespan=lifespan)
 
 
 @app.get("/healthz")
@@ -80,38 +81,31 @@ def add(payload: IndicatorIn, database: Store = Depends(get_store)):
     try:
         kind = payload.type.lower()
         value = normalize(kind, payload.value)
-        return database.upsert(
-            kind, value, payload.source, payload.confidence, payload.tags,
-            payload.reference, payload.note,
-        )
+        return database.upsert(kind, value, payload.source, payload.confidence,
+                               payload.tags, payload.reference, payload.note)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/v1/indicators/batch", dependencies=[Depends(api_key)])
-def batch(items: list[IndicatorIn], database: Store = Depends(get_store)):
-    if len(items) > 100:
-        raise HTTPException(status_code=422, detail="batch limit is 100")
+def batch(items: list[IndicatorIn] = Field(max_length=100),
+          database: Store = Depends(get_store)):
     results, errors = [], []
     for index, item in enumerate(items):
         try:
             kind = item.type.lower()
             value = normalize(kind, item.value)
-            results.append(database.upsert(
-                kind, value, item.source, item.confidence, item.tags,
-                item.reference, item.note,
-            ))
+            results.append(database.upsert(kind, value, item.source, item.confidence,
+                                           item.tags, item.reference, item.note))
         except ValueError as exc:
             errors.append({"index": index, "error": str(exc)})
-    return {"accepted": len(results), "rejected": len(errors), "results": results, "errors": errors}
+    return {"accepted": len(results), "rejected": len(errors),
+            "results": results, "errors": errors}
 
 
 @app.get("/v1/indicators")
-def listing(
-    kind: str | None = None,
-    limit: int = Query(default=50, ge=1, le=200),
-    database: Store = Depends(get_store),
-):
+def listing(kind: str | None = None, limit: int = Query(default=50, ge=1, le=200),
+            database: Store = Depends(get_store)):
     if kind is not None:
         kind = kind.strip().lower()
         if kind not in {"domain", "url", "ipv4", "ipv6", "email", "sha256"}:

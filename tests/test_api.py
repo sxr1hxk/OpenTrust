@@ -9,6 +9,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENTRUST_DATABASE", str(tmp_path / "api.db"))
     monkeypatch.delenv("OPENTRUST_API_KEY", raising=False)
     monkeypatch.delenv("OPENTRUST_ADMIN_KEY", raising=False)
+    monkeypatch.setenv("OPENTRUST_ALLOW_INSECURE_WRITES", "true")
     with TestClient(app) as test_client:
         yield test_client
 
@@ -17,6 +18,14 @@ def test_health(client):
     response = client.get("/healthz")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+
+
+def test_writes_fail_closed_without_key_or_explicit_dev_override(client, monkeypatch):
+    monkeypatch.delenv("OPENTRUST_ALLOW_INSECURE_WRITES")
+    response = client.post("/v1/indicators", json={
+        "type": "domain", "value": "api-test.invalid", "source": "test",
+    })
+    assert response.status_code == 503
 
 
 def test_write_key_is_enforced_when_configured(client, monkeypatch):
@@ -29,18 +38,16 @@ def test_write_key_is_enforced_when_configured(client, monkeypatch):
 
 
 def test_invalid_payload_is_rejected(client):
-    response = client.post(
-        "/v1/indicators",
-        json={"type": "domain", "value": "bad..domain", "source": "test"},
-    )
+    response = client.post("/v1/indicators", json={
+        "type": "domain", "value": "bad..domain", "source": "test",
+    })
     assert response.status_code == 422
 
 
 def test_blank_source_is_rejected(client):
-    response = client.post(
-        "/v1/indicators",
-        json={"type": "domain", "value": "example.com", "source": "  "},
-    )
+    response = client.post("/v1/indicators", json={
+        "type": "domain", "value": "example.com", "source": "  ",
+    })
     assert response.status_code == 422
 
 
@@ -56,10 +63,8 @@ def test_batch_returns_partial_success(client):
 
 
 def test_batch_limit_is_enforced(client):
-    items = [
-        {"type": "domain", "value": f"host-{i}.invalid", "source": "test"}
-        for i in range(101)
-    ]
+    items = [{"type": "domain", "value": f"host-{i}.invalid", "source": "test"}
+             for i in range(101)]
     assert client.post("/v1/indicators/batch", json=items).status_code == 422
 
 

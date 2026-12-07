@@ -2,19 +2,18 @@
 
 **Open-source, explainable threat-intelligence infrastructure.**
 
-OpenTrust helps teams collect, normalize, investigate and share security indicators—domains, URLs, IP addresses, email addresses and file hashes—while preserving evidence provenance. It is a foundation intended to grow from a local analyst tool into collaborative intelligence infrastructure.
+OpenTrust collects, normalizes and investigates security indicators while preserving evidence provenance.
 
-> **Status:** 0.1.0 early development. A heuristic score is a triage signal, not proof of malicious activity. Do not use it as the sole basis for blocking or accusing anyone.
+> **Status:** 0.1.0 early development. Scores are triage signals, not proof of malicious activity. Never use them as the sole basis for blocking or accusing anyone.
 
-## Working capabilities
+## Capabilities
 
 - REST API for indicator submission, lookup, listing and bounded batch ingestion.
-- SQLite persistence with WAL mode and parameterized SQL.
-- Canonicalization and validation for domain, URL, IP, email and SHA-256 indicators.
-- Explainable deterministic triage score with human-readable reasons.
-- Append-only evidence records: source, confidence, tags, timestamp and optional reference/note.
-- Optional API-key protection for writes and admin-key protection for admin endpoint.
-- CLI, Dockerfile, OpenAPI docs and CI workflow (Ruff + tests on Python 3.11/3.12 + Docker image build).
+- SQLite persistence, evidence history and explainable triage.
+- Domain, URL, IP, email and SHA-256 normalization.
+- Fail-closed write authentication by default.
+- Operator-configured trusted-source allowlist; client labels alone do not receive trust weighting.
+- CLI, Docker, OpenAPI docs and CI on Python 3.11/3.12.
 
 ## Quickstart
 
@@ -28,15 +27,7 @@ export OPENTRUST_API_KEY='replace-with-a-long-random-secret'
 uvicorn opentrust.api:app --reload
 ```
 
-Open http://127.0.0.1:8000/docs.
-
-```bash
-curl -X POST http://127.0.0.1:8000/v1/indicators \
- -H 'content-type: application/json' -H 'x-api-key: replace-with-a-long-random-secret' \
- -d '{"type":"domain","value":"example.invalid","source":"analyst","confidence":0.7,"tags":["phishing"]}'
-```
-
-The reserved `.invalid` domain is documentation-only.
+Open http://127.0.0.1:8000/docs. For isolated local experiments only, set `OPENTRUST_ALLOW_INSECURE_WRITES=true` to permit writes without a key. Never enable this on a network-accessible deployment.
 
 ## CLI
 
@@ -53,53 +44,39 @@ Set `OPENTRUST_URL` and `OPENTRUST_API_KEY` to target a remote API.
 | Endpoint | Purpose |
 |---|---|
 | `GET /healthz` | Health check |
-| `POST /v1/indicators` | Add evidence for an indicator |
+| `POST /v1/indicators` | Add evidence (API key required by default) |
 | `POST /v1/indicators/batch` | Add up to 100 indicators |
 | `GET /v1/indicators` | List indicators |
-| `GET /v1/indicators/{type}/{value}` | Indicator and evidence detail (URL values may contain encoded slashes) |
+| `GET /v1/indicators/{type}/{value}` | Indicator and evidence detail |
 | `GET /admin/stats` | Admin-key protected summary |
-| `GET /docs` | Interactive OpenAPI docs |
+| `GET /docs` | Interactive API docs |
 
-## Tests
+## Configuration
+
+- `OPENTRUST_DATABASE`: SQLite path (default `./opentrust.db`).
+- `OPENTRUST_API_KEY`: required for write routes by default.
+- `OPENTRUST_ALLOW_INSECURE_WRITES=true`: local-only development bypass; never use in deployment.
+- `OPENTRUST_ADMIN_KEY`: separate admin key.
+- `OPENTRUST_TRUSTED_SOURCES`: comma-separated operator-configured trusted source IDs. Only configure IDs whose identity is authenticated independently of the client-supplied label.
+- `OPENTRUST_URL`: CLI server URL (default localhost).
+
+## Checks
 
 ```bash
 ruff check opentrust tests
 pytest
 ```
 
-CI runs the lint and test suite on Python 3.11 and 3.12 and builds the Docker image.
-
-## Configuration
-
-- `OPENTRUST_DATABASE`: SQLite path (default `./opentrust.db`).
-- `OPENTRUST_API_KEY`: write-route key. Configure it for production.
-- `OPENTRUST_ADMIN_KEY`: separate admin key.
-- `OPENTRUST_URL`: CLI server URL (default localhost).
-
-## Principles
-
-1. Evidence before verdicts; scores include explanations.
-2. Provenance is part of the data model.
-3. Confidence is bounded input, not truth.
-4. Safe by default: no URL fetching, active scanning, payload execution or auto-blocking.
-5. Storage and scoring should remain replaceable.
+CI runs both Python versions and builds the Docker image.
 
 ## Roadmap
 
-- [ ] PostgreSQL backend and migrations
-- [ ] STIX 2.1 and MISP feed adapters
-- [ ] Relationship graph and investigation cases
-- [ ] Signed feed exports and webhook delivery
-- [ ] Multi-tenant RBAC and audit retention
-- [ ] TypeScript and Go SDKs
-- [ ] Benchmark corpus and score calibration
+PostgreSQL and migrations; STIX/MISP adapters; relationship graph; signed feed exports; webhooks; multi-tenant RBAC; SDKs; benchmark and calibration.
 
 See [architecture](docs/architecture.md), [scoring](docs/scoring.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
 
 ## Production note
 
-This release is a single-node SQLite starter, not a hardened multi-tenant service. For deployment, use TLS, managed secrets, network restrictions, backups, rate limiting and an authenticated gateway. Do not expose an unconfigured instance publicly.
+This is a single-node SQLite early-development service, not a hardened multi-tenant product. Deploy behind TLS and an authenticated gateway, use managed secrets, network restrictions, backups and rate limiting. Do not expose an unconfigured instance publicly.
 
-## License
-
-MIT.
+MIT license.
