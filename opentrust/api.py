@@ -51,7 +51,7 @@ class APIKeyCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=128)
-    role: Literal["read", "write", "admin", "feed"]
+    role: Literal["read", "write", "read_write", "admin", "feed"]
     source: str | None = Field(default=None, max_length=128)
 
     @field_validator("name")
@@ -262,7 +262,7 @@ def read_key(
     if x_api_key and x_api_key.isascii():
         managed = request.app.state.store.lookup_api_key(x_api_key)
         if managed:
-            if managed["role"] in {"read", "write", "admin"}:
+            if managed["role"] in {"read", "read_write", "admin"}:
                 return f"managed-api-key:{managed['id']}"
             raise HTTPException(status_code=403, detail="read permission required")
     if (
