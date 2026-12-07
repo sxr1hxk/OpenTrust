@@ -262,3 +262,17 @@ def test_production_feed_credentials_must_be_valid_and_trusted_sources_configure
     monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "unknown-feed")
     with pytest.raises(RuntimeError, match="trusted sources"):
         _validate_production_config()
+
+
+
+def test_api_rate_limit_returns_429_and_preserves_health_checks(client):
+    from opentrust.ratelimit import RateLimiter
+
+    client.app.state.rate_limiter = RateLimiter(limit=1, window_seconds=60, max_clients=10)
+    first = client.get("/v1/indicators")
+    assert first.status_code == 200
+    second = client.get("/v1/indicators")
+    assert second.status_code == 429
+    assert second.headers["retry-after"]
+    assert second.json() == {"detail": "rate limit exceeded"}
+    assert client.get("/healthz").status_code == 200
