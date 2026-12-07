@@ -74,6 +74,10 @@ class APIKeyCreate(BaseModel):
     def validate_feed_source(self):
         if self.role == "feed" and not self.source:
             raise ValueError("feed API keys require a source ID")
+        if self.role == "feed" and not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", self.source or ""
+        ):
+            raise ValueError("feed source IDs must use letters, digits, dot, underscore or hyphen")
         if self.role != "feed" and self.source is not None:
             raise ValueError("only feed API keys may have a source ID")
         return self
@@ -170,8 +174,11 @@ def _validate_production_config() -> None:
         for source in os.getenv("OPENTRUST_TRUSTED_SOURCES", "").split(",")
         if source.strip()
     }
-    if not trusted_sources.issubset({source.casefold() for source in feeds}):
-        raise RuntimeError("trusted sources must have configured feed credentials")
+    if any(
+        not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,127}", source)
+        for source in trusted_sources
+    ):
+        raise RuntimeError("trusted source IDs must be valid feed source names")
 
 
 def api_key(
