@@ -1,0 +1,45 @@
+import os
+import subprocess
+from pathlib import Path
+
+
+def test_backup_outputs_do_not_collide_within_same_second(tmp_path):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    date = fake_bin / "date"
+    date.write_text("#!/bin/sh\necho 20261207T235959Z\n")
+    date.chmod(0o755)
+
+    docker = fake_bin / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "compose" ] && [ "$2" = "ps" ]; then\n'
+        '  echo test-container\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [ "$1" = "cp" ]; then\n'
+        '  : > "$3"\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 0\n"
+    )
+    docker.chmod(0o755)
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "backup.sh"
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
+
+    outputs = []
+    for _ in range(2):
+        result = subprocess.run(
+            [str(script)],
+            cwd=tmp_path,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        outputs.append(result.stdout.strip().removeprefix("Backup created: "))
+
+    assert len(set(outputs)) == 2
+    assert all((tmp_path / output).is_file() for output in outputs)
