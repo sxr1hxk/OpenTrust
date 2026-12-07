@@ -197,6 +197,7 @@ class Store:
         )
 
     def verify_audit_chain(self) -> dict:
+        unbound_events = 0
         with self.connect() as db:
             rows = db.execute("SELECT * FROM audit_events ORDER BY id").fetchall()
             previous_hash = "0" * 64
@@ -204,6 +205,8 @@ class Store:
                 if row["previous_hash"] != previous_hash:
                     return {
                         "valid": False,
+                        "complete": False,
+                        "unbound_events": unbound_events,
                         "checked": checked - 1,
                         "failed_event_id": row["id"],
                     }
@@ -215,6 +218,8 @@ class Store:
                 if row["event_hash"] != expected_hash:
                     return {
                         "valid": False,
+                        "complete": False,
+                        "unbound_events": unbound_events,
                         "checked": checked,
                         "failed_event_id": row["id"],
                     }
@@ -230,18 +235,38 @@ class Store:
                         evidence is None
                         or indicator is None
                         or evidence["indicator_id"] != row["object_id"]
-                        or self._evidence_digest(evidence) != details["evidence_sha256"]
                         or indicator["type"] != details["type"]
                         or hashlib.sha256(indicator["value"].encode("utf-8")).hexdigest()
                         != details["value_sha256"]
                     ):
                         return {
                             "valid": False,
+                            "complete": False,
+                            "unbound_events": unbound_events,
                             "checked": checked,
                             "failed_event_id": row["id"],
                         }
+                    if "evidence_sha256" in details:
+                        if self._evidence_digest(evidence) != details["evidence_sha256"]:
+                            return {
+                                "valid": False,
+                                "complete": False,
+                                "unbound_events": unbound_events,
+                                "checked": checked,
+                                "failed_event_id": row["id"],
+                            }
+                    else:
+                        # Schema-v2 events predate evidence-row digests. Their event
+                        # chain remains verifiable, but their evidence payload is unbound.
+                        unbound_events += 1
                 previous_hash = row["event_hash"]
-        return {"valid": True, "checked": len(rows), "failed_event_id": None}
+        return {
+            "valid": True,
+            "complete": unbound_events == 0,
+            "unbound_events": unbound_events,
+            "checked": len(rows),
+            "failed_event_id": None,
+        }
 
     def audit_log(self, limit: int = 100) -> dict:
         with self.connect() as db:
