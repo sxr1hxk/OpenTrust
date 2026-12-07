@@ -60,7 +60,7 @@ db = sqlite3.connect(sys.argv[1])
 try:
     if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
         raise SystemExit("backup integrity check failed")
-    if db.execute("PRAGMA user_version").fetchone()[0] != 4:
+    if db.execute("PRAGMA user_version").fetchone()[0] != 5:
         raise SystemExit("backup schema version is unsupported")
 finally:
     db.close()
