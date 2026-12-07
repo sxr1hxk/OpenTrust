@@ -263,7 +263,9 @@ def test_production_feed_credentials_must_be_valid_and_trusted_sources_configure
     _validate_production_config()
 
     monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "unknown-feed")
-    with pytest.raises(RuntimeError, match="trusted sources"):
+    _validate_production_config()
+    monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "invalid feed id")
+    with pytest.raises(RuntimeError, match="trusted source IDs"):
         _validate_production_config()
 
 
