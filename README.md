@@ -199,8 +199,8 @@ OpenTrust includes application and container-level security controls:
 - Production mode requires separate write, read, admin, and audit-signing secrets. The admin key bootstraps managed API-key creation.
 - Production secrets must be distinct, sufficiently long, non-placeholder, and high-diversity. The audit-signing key must be stored separately from database backups.
 - API key comparisons use constant-time comparison.
-- Admins can create named `read`, `write`, `admin`, and source-bound `feed` keys through `/admin/api-keys`. Secrets are returned only at creation, stored as SHA-256 hashes, and can be revoked immediately. Key creation and revocation are audit logged.
-  - `read`: query indicators only; `write`: query and submit indicators; `admin`: read, write, and administer; `feed`: submit indicators only, bound to its configured source ID.
+- Admins can create named `read`, `write`, `read_write`, `admin`, and source-bound `feed` keys through `/admin/api-keys`. Secrets are returned only at creation, stored as SHA-256 hashes, and can be revoked immediately. Key creation and revocation are audit logged.
+  - `read`: query only; `write`: submit only; `read_write`: query and submit; `admin`: read, write, and administer; `feed`: submit only, bound to its configured source ID.
 - A bounded, thread-safe in-process sliding-window limiter returns HTTP 429 with `Retry-After`; health and readiness checks are exempt. The Nginx example adds an edge limit as a second layer.
 - An admin-protected `/metrics` endpoint exposes Prometheus-format HTTP request counts and latency totals. Counters are in memory and reset on process restart; scrape each worker separately or use shared telemetry for multi-instance deployments.
 - Request models reject unexpected fields and apply input size and batch limits.
