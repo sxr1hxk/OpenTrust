@@ -20,7 +20,40 @@ jobs:
       - run: python -m pip install -e '.[dev]'
       - run: ruff check opentrust tests
       - run: pytest
+      - name: Validate backup script syntax
+        run: sh -n scripts/backup.sh
       - name: Validate Docker Compose configuration
         run: cp .env.example .env && docker compose config --quiet && rm .env
       - name: Build Docker image
         run: docker build --tag opentrust:ci .
+      - name: Production container smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker volume create opentrust-ci-data
+          docker run -d --name opentrust-ci -p 127.0.0.1:8000:8000 \
+            -e OPENTRUST_ENV=production \
+            -e OPENTRUST_DATABASE=/data/opentrust.db \
+            -e OPENTRUST_API_KEY=write-secret-0123456789-abcdefghijklmnopqrstuvwxyz \
+            -e OPENTRUST_READ_API_KEY=read-secret-0123456789-abcdefghijklmnopqrstuvwxyz \
+            -e OPENTRUST_ADMIN_KEY=admin-secret-0123456789-abcdefghijklmnopqrstuvwxyz \
+            -e OPENTRUST_ALLOW_INSECURE_WRITES=false \
+            -v opentrust-ci-data:/data opentrust:ci
+          cleanup() {
+            docker rm -f opentrust-ci >/dev/null 2>&1 || true
+            docker volume rm opentrust-ci-data >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/readyz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/healthz >/dev/null
+          curl -fsS http://127.0.0.1:8000/readyz >/dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/docs)" = "404"
+          payload='{"type":"domain","value":"smoke-test.invalid","source":"ci","confidence":0.8}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$payload" http://127.0.0.1:8000/v1/indicators)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-API-Key: write-secret-0123456789-abcdefghijklmnopqrstuvwxyz' -d "$payload" http://127.0.0.1:8000/v1/indicators)" = "201"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-API-Key: write-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/v1/indicators)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-API-Key: read-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/v1/indicators)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Admin-Key: admin-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/admin/stats)" = "200"
