@@ -13,7 +13,6 @@ OpenTrust is an early-stage, open-source threat-intelligence service that collec
 - Domain, URL, IP, email and SHA-256 normalization.
 - Fail-closed write authentication by default; production mode requires separate read, write and admin secrets.
 - Security response headers, non-cacheable responses and disabled interactive API docs in production mode.
-- Operator-configured trusted-source allowlist; client labels alone do not receive trust weighting.
 - CLI, Docker, OpenAPI docs and CI on Python 3.11/3.12.
 
 ## Quickstart
@@ -44,7 +43,7 @@ opentrust lookup domain example.invalid
 opentrust list --limit 20
 ```
 
-Set `OPENTRUST_URL` and `OPENTRUST_API_KEY` to target a remote API.
+Set `OPENTRUST_URL`, `OPENTRUST_API_KEY`, and (when read auth is enabled) `OPENTRUST_READ_API_KEY` to target a remote API.
 
 ## API
 
@@ -66,7 +65,6 @@ Set `OPENTRUST_URL` and `OPENTRUST_API_KEY` to target a remote API.
 - `OPENTRUST_ENV=production`: enables strict startup checks and disables interactive API documentation.
 - `OPENTRUST_ALLOW_INSECURE_WRITES=true`: local-only development bypass; never use in deployment.
 - `OPENTRUST_ADMIN_KEY`: separate admin key.
-- `OPENTRUST_TRUSTED_SOURCES`: comma-separated operator-configured trusted source IDs. Only configure IDs whose identity is authenticated independently of the client-supplied label.
 - `OPENTRUST_URL`: CLI server URL (default localhost).
 
 ## Checks

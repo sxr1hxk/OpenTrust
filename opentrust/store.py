@@ -22,11 +22,6 @@ class Store:
         self._uri = requested_path == ":memory:"
         self.path = (f"file:opentrust-{uuid4().hex}?mode=memory&cache=shared"
                      if self._uri else requested_path)
-        self._trusted_sources = {
-            source.strip().casefold()
-            for source in os.getenv("OPENTRUST_TRUSTED_SOURCES", "").split(",")
-            if source.strip()
-        }
         self._keeper = (sqlite3.connect(self.path, uri=True, check_same_thread=False)
                         if self._uri else None)
         if not self._uri:
@@ -34,7 +29,7 @@ class Store:
         self.init()
 
     def _score(self, evidence: list[dict]) -> dict:
-        return score(evidence, trusted_sources=self._trusted_sources)
+        return score(evidence)
 
     @contextmanager
     def connect(self):

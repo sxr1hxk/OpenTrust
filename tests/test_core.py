@@ -85,9 +85,9 @@ def test_store_uses_parameterized_values(tmp_path):
     store.close()
 
 
-def test_store_trusts_only_configured_source_ids(tmp_path, monkeypatch):
+def test_store_never_trusts_unverified_source_labels(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENTRUST_TRUSTED_SOURCES", "verified-feed,internal")
     store = Store(str(tmp_path / "trusted.db"))
     result = store.upsert("domain", "example.com", "VERIFIED-FEED", 0.8, [])
-    assert any("configured trusted source" in reason for reason in result["assessment"]["reasons"])
+    assert not any("trusted source" in reason for reason in result["assessment"]["reasons"])
     store.close()

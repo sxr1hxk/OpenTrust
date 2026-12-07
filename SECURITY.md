@@ -14,4 +14,4 @@ Include affected version/commit, impact, reproduction steps and mitigation. Do n
 - Put the service behind TLS and an authenticated reverse proxy.
 - Restrict network access and back up the database.
 - Treat indicator values, notes and references as potentially sensitive.
-- The current SQLite release is not a hardened multi-tenant deployment. It has no built-in rate limiting, per-source feed credentials, migration framework, tenant model, retention/deletion controls, tamper-evident audit export, or automated backup/restore.
+- The current SQLite release is not a hardened multi-tenant deployment. Source labels are not authenticated identities and receive no trust weighting. It has no built-in rate limiting, per-source feed credentials, migration framework, tenant model, retention/deletion controls, tamper-evident audit export, or automated backup/restore.

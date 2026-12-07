@@ -11,8 +11,10 @@ from urllib.request import Request, urlopen
 def call(method: str, path: str, payload: dict | None = None):
     base = os.getenv("OPENTRUST_URL", "http://127.0.0.1:8000").rstrip("/")
     headers = {"Content-Type": "application/json"}
-    if os.getenv("OPENTRUST_API_KEY"):
-        headers["X-API-Key"] = os.environ["OPENTRUST_API_KEY"]
+    credential = (os.getenv("OPENTRUST_READ_API_KEY") if method == "GET"
+                  else os.getenv("OPENTRUST_API_KEY")) or os.getenv("OPENTRUST_API_KEY")
+    if credential:
+        headers["X-API-Key"] = credential
     data = json.dumps(payload).encode() if payload is not None else None
     try:
         with urlopen(
