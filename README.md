@@ -270,7 +270,7 @@ Areas for future development include:
 - Authenticated, scheduled threat-feed ingestion and feed-specific credentials.
 - More enrichment sources, STIX/MISP interoperability, and relationship/correlation views.
 - Indicator expiration, retention policies, and lifecycle management.
-- Built-in rate limiting, richer audit logging, metrics, and alerting.
+- Built-in rate limiting, externally anchored audit checkpoints, audit retention controls, metrics, and alerting.
 - Load testing, disaster-recovery exercises, and independent security assessment.
 
 ## Documentation
