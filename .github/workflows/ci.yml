@@ -21,7 +21,7 @@ jobs:
       - run: ruff check opentrust tests
       - run: pytest
       - name: Validate backup script syntax
-        run: sh -n scripts/backup.sh scripts/restore.sh
+        run: sh -n scripts/backup.sh && sh -n scripts/restore.sh
       - name: Validate Docker Compose configuration
         run: cp .env.example .env && docker compose config --quiet && rm .env
       - name: Build Docker image
@@ -68,7 +68,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cp .env.example .env
+          printf 'OPENTRUST_PORT=8000\nOPENTRUST_API_KEY=%s\nOPENTRUST_READ_API_KEY=%s\nOPENTRUST_ADMIN_KEY=%s\n' \
+            "$(python -c 'import secrets; print(secrets.token_hex(32))')" \
+            "$(python -c 'import secrets; print(secrets.token_hex(32))')" \
+            "$(python -c 'import secrets; print(secrets.token_hex(32))')" > .env
           source .env
           docker compose up -d --build
           cleanup() {
