@@ -194,7 +194,7 @@ OpenTrust includes application and container-level security controls:
 - Production secrets must be distinct, sufficiently long, non-placeholder, and high-diversity.
 - API key comparisons use constant-time comparison.
 - Request models reject unexpected fields and apply input size and batch limits.
-- Successful writes append an audit event in the same database transaction. The admin-only `/admin/audit` endpoint verifies the local SHA-256 hash chain; actor identifiers are one-way API-key fingerprints, never raw keys.
+- Successful writes append an audit event in the same database transaction. Evidence and audit rows reject ordinary updates/deletes, and each new audit event binds a digest of its evidence payload and indicator value. The admin-only `/admin/audit` endpoint verifies the local SHA-256 hash chain; actor identifiers are one-way API-key fingerprints, never raw keys. Legacy schema-v2 audit events remain chain-verifiable but are reported as unbound to the evidence payload.
 - SQLite triggers reject ordinary audit-event updates and deletes. This is tamper-evident logging, not a cryptographic external anchor: a privileged database operator could truncate the final part of the chain unless checkpoints are exported and independently protected.
 - Production mode disables the interactive documentation and OpenAPI endpoints.
 - The production Compose setup binds the service to loopback, runs the container as a non-root user, uses a read-only root filesystem, drops Linux capabilities, and stores database data in a persistent volume.
