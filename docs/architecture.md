@@ -3,7 +3,7 @@
 The 0.1.0 release is a deliberately small, auditable vertical slice.
 
 ```text
-Clients / CLI -> FastAPI + auth -> normalization -> SQLite repository
+Clients / CLI -> FastAPI + rate limit + auth -> normalization -> SQLite repository
                                       |               |-- indicators
                                       |               \-- append-only evidence
                                       \-> deterministic scoring + explanations
