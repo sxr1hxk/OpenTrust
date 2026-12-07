@@ -307,9 +307,9 @@ OpenTrust is an early-stage project with a tested single-node deployment baselin
 Areas for future development include:
 
 - PostgreSQL support and a robust database migration framework.
-- Multi-user authentication, role-based access control (RBAC), and tenant isolation.
+- Multi-user accounts, tenant isolation, and per-tenant authorization.
+- A web UI for managing named API keys and their roles.
 - Scheduled threat-feed ingestion and additional feed adapters.
-- Tenant isolation and per-tenant authorization.
 - Shared/distributed rate-limit state for multi-worker and multi-instance deployments.
 - More enrichment sources, STIX/MISP interoperability, and relationship/correlation views.
 - Indicator expiration, retention policies, and lifecycle management.
