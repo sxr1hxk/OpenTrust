@@ -119,7 +119,7 @@ def listing(
     return {"items": database.list(kind, limit), "limit": limit}
 
 
-@app.get("/v1/indicators/{kind}/{value}")
+@app.get("/v1/indicators/{kind}/{value:path}")
 def lookup(kind: str, value: str, database: Store = Depends(get_store)):
     try:
         canonical = normalize(kind, value)

@@ -73,6 +73,19 @@ def test_lookup_and_list(client):
     assert len(listing.json()["items"]) == 1
 
 
+def test_url_indicator_lookup_accepts_slashes(client):
+    from urllib.parse import quote
+
+    client.post("/v1/indicators", json={
+        "type": "url", "value": "https://example.com/path", "source": "test",
+    })
+    response = client.get(
+        f"/v1/indicators/url/{quote('https://example.com/path', safe='')}"
+    )
+    assert response.status_code == 200
+    assert response.json()["value"] == "https://example.com/path"
+
+
 def test_missing_indicator_returns_404(client):
     assert client.get("/v1/indicators/domain/missing.invalid").status_code == 404
 
