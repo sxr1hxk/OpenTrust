@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -65,7 +66,7 @@ class Store:
             if not self._uri:
                 db.execute("PRAGMA journal_mode=WAL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 4:
+            if version > 5:
                 raise RuntimeError(
                     f"database schema version {version} is newer than this OpenTrust release"
                 )
@@ -144,6 +145,43 @@ class Store:
                     "ALTER TABLE evidence ADD COLUMN source_verified INTEGER NOT NULL DEFAULT 0"
                 )
                 db.execute("PRAGMA user_version=4")
+            if version < 5:
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS api_keys (
+                        id INTEGER PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        key_hash TEXT NOT NULL UNIQUE,
+                        role TEXT NOT NULL CHECK(role IN ('read','write','admin','feed')),
+                        source TEXT,
+                        created_at TEXT NOT NULL,
+                        revoked_at TEXT,
+                        CHECK(
+                            (role='feed' AND source IS NOT NULL)
+                            OR (role!='feed' AND source IS NULL)
+                        )
+                    )
+                """)
+                db.execute("""
+                    CREATE TRIGGER IF NOT EXISTS api_keys_no_update
+                    BEFORE UPDATE ON api_keys
+                    WHEN NEW.name IS NOT OLD.name
+                      OR NEW.key_hash IS NOT OLD.key_hash
+                      OR NEW.role IS NOT OLD.role
+                      OR NEW.source IS NOT OLD.source
+                      OR NEW.created_at IS NOT OLD.created_at
+                      OR (OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NOT OLD.revoked_at)
+                    BEGIN
+                        SELECT RAISE(ABORT, 'API key records are immutable except revocation');
+                    END
+                """)
+                db.execute("""
+                    CREATE TRIGGER IF NOT EXISTS api_keys_no_delete
+                    BEFORE DELETE ON api_keys
+                    BEGIN
+                        SELECT RAISE(ABORT, 'API key records are append-only');
+                    END
+                """)
+                db.execute("PRAGMA user_version=5")
 
     @staticmethod
     def _evidence_digest(row: sqlite3.Row, include_source_verified: bool = False) -> str:
@@ -318,13 +356,88 @@ class Store:
             "failed_event_id": None,
         }
 
+    def has_active_api_keys(self) -> bool:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT 1 FROM api_keys WHERE revoked_at IS NULL LIMIT 1"
+            ).fetchone()
+        return row is not None
+
+    def lookup_api_key(self, secret: str) -> dict | None:
+        if not secret or not secret.isascii():
+            return None
+        key_hash = hashlib.sha256(secret.encode("ascii")).hexdigest()
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT id,name,role,source,created_at
+                FROM api_keys WHERE key_hash=? AND revoked_at IS NULL""",
+                (key_hash,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def create_api_key(self, name: str, role: str, source: str | None = None,
+                       actor: str = "unknown") -> dict:
+        if role not in {"read", "write", "admin", "feed"}:
+            raise ValueError("unsupported API key role")
+        if role == "feed" and not source:
+            raise ValueError("feed API keys require a source ID")
+        if role != "feed" and source is not None:
+            raise ValueError("only feed API keys may have a source ID")
+        secret = secrets.token_urlsafe(48)
+        key_hash = hashlib.sha256(secret.encode("ascii")).hexdigest()
+        stamp = timestamp()
+        with self.connect() as db:
+            cursor = db.execute(
+                """INSERT INTO api_keys(name,key_hash,role,source,created_at)
+                VALUES(?,?,?,?,?)""",
+                (name, key_hash, role, source, stamp),
+            )
+            key_id = int(cursor.lastrowid)
+            self._append_audit_event(
+                db, "api_key.created", actor, "api_key", key_id,
+                {"name": name, "role": role, "source": source},
+            )
+        return {
+            "id": key_id,
+            "name": name,
+            "role": role,
+            "source": source,
+            "created_at": stamp,
+            "api_key": secret,
+        }
+
+    def list_api_keys(self) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                """SELECT id,name,role,source,created_at,revoked_at
+                FROM api_keys ORDER BY id DESC"""
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def revoke_api_key(self, key_id: int, actor: str = "unknown") -> bool:
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT id,name,role,source FROM api_keys
+                WHERE id=? AND revoked_at IS NULL""",
+                (key_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            stamp = timestamp()
+            db.execute("UPDATE api_keys SET revoked_at=? WHERE id=?", (stamp, key_id))
+            self._append_audit_event(
+                db, "api_key.revoked", actor, "api_key", key_id,
+                {"name": row["name"], "role": row["role"], "source": row["source"]},
+            )
+        return True
+
     def audit_checkpoint(self) -> dict:
         with self.connect() as db:
             row = db.execute(
                 "SELECT id,event_hash FROM audit_events ORDER BY id DESC LIMIT 1"
             ).fetchone()
         return {
-            "schema_version": 4,
+            "schema_version": 5,
             "event_id": int(row["id"]) if row else 0,
             "event_hash": row["event_hash"] if row else "0" * 64,
             "integrity": self.verify_audit_chain(),
