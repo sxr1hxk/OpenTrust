@@ -57,3 +57,42 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-API-Key: write-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/v1/indicators)" = "401"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-API-Key: read-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/v1/indicators)" = "200"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Admin-Key: admin-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/admin/stats)" = "200"
+          test "$(docker inspect --format '{{.Config.User}}' opentrust-ci)" = "appuser"
+          docker restart opentrust-ci >/dev/null
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/readyz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS -H 'X-API-Key: read-secret-0123456789-abcdefghijklmnopqrstuvwxyz' http://127.0.0.1:8000/v1/indicators | grep -q 'smoke-test.invalid'
+      - name: Backup script integration test
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          source .env
+          docker compose up -d --build
+          cleanup() {
+            docker compose down -v >/dev/null 2>&1 || true
+            rm -f .env
+            rm -rf backups
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/readyz >/dev/null; then break; fi
+            sleep 1
+          done
+          payload='{"type":"domain","value":"backup-test.invalid","source":"ci","confidence":0.9}'
+          curl -fsS -H "X-API-Key: $OPENTRUST_API_KEY" -H 'Content-Type: application/json' -d "$payload" http://127.0.0.1:8000/v1/indicators >/dev/null
+          scripts/backup.sh
+          backup="$(find backups -name 'opentrust-*.db' -print -quit)"
+          test -n "$backup"
+          python - "$backup" <<'PY'
+          import sqlite3
+          import sys
+          connection = sqlite3.connect(sys.argv[1])
+          assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+          assert connection.execute(
+              "SELECT COUNT(*) FROM indicators WHERE value='backup-test.invalid'"
+          ).fetchone()[0] == 1
+          connection.close()
+          PY
