@@ -284,6 +284,7 @@ Areas for future development include:
 - PostgreSQL support and a robust database migration framework.
 - Multi-user authentication, role-based access control (RBAC), and tenant isolation.
 - Scheduled threat-feed ingestion, feed-key lifecycle management, and additional feed adapters.
+- Shared/distributed rate-limit state for multi-worker and multi-instance deployments.
 - More enrichment sources, STIX/MISP interoperability, and relationship/correlation views.
 - Indicator expiration, retention policies, and lifecycle management.
 - Built-in rate limiting, externally anchored audit checkpoints, audit retention controls, metrics, and alerting.
