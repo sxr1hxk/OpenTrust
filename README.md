@@ -14,7 +14,7 @@ Think of it like a detective's notebook:
 
 ## OpenTrust in one minute
 
-| Kid-friendly explanation | Technical meaning |
+| Concept | Technical meaning |
 |---|---|
 | A suspicious website or file has a name or fingerprint | An indicator of compromise (IOC), such as a domain, URL, IP address, email, or SHA-256 hash |
 | Someone tells the detective why it looks suspicious | Evidence submitted with a source, confidence, tags, reference, and note |
