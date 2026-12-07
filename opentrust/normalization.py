@@ -21,7 +21,7 @@ def normalize_domain(value: str) -> str:
 def normalize(kind: str, value: str) -> str:
     """Validate and canonicalize a supported indicator."""
     if not isinstance(kind, str) or not isinstance(value, str):
-        raise ValueError("type and value must be strings")
+        raise TypeError("type and value must be strings")
     kind = kind.strip().lower()
     value = value.strip()
     if not value or len(value) > 2048:

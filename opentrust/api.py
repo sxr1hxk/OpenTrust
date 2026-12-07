@@ -1,7 +1,7 @@
 """OpenTrust HTTP API."""
-from contextlib import asynccontextmanager
 import hmac
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator

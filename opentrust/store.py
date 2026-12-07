@@ -1,10 +1,10 @@
 """SQLite persistence with append-only evidence and parameterized SQL."""
-from contextlib import contextmanager
-from datetime import UTC, datetime
 import json
 import os
-from pathlib import Path
 import sqlite3
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 from .scoring import score
