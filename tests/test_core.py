@@ -14,8 +14,8 @@ def test_score_explains():
     r=score([{"confidence":.8,"source":"trusted-feed","tags":["phishing"]}])
     assert r["score"]>0 and any("high-risk" in x for x in r["reasons"])
     assert "triage only" in r["reasons"][-1]
-def test_evidence_is_appended():
-    s=Store(":memory:")
+def test_evidence_is_appended(tmp_path):
+    s=Store(str(tmp_path/"test.db"))
     a=s.upsert("domain","example.com","manual",.4,[])
     b=s.upsert("domain","example.com","feed",.8,["phishing"])
     assert a["id"]==b["id"] and len(b["evidence"])==2
