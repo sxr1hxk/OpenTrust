@@ -88,8 +88,9 @@ def add(payload: IndicatorIn, database: Store = Depends(get_store)):
 
 
 @app.post("/v1/indicators/batch", dependencies=[Depends(api_key)])
-def batch(items: list[IndicatorIn] = Field(max_length=100),
-          database: Store = Depends(get_store)):
+def batch(items: list[IndicatorIn], database: Store = Depends(get_store)):
+    if len(items) > 100:
+        raise HTTPException(status_code=422, detail="batch limit is 100")
     results, errors = [], []
     for index, item in enumerate(items):
         try:
