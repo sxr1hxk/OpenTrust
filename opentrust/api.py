@@ -2,9 +2,9 @@
 import hmac
 import os
 from contextlib import asynccontextmanager
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
