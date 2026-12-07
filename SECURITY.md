@@ -10,7 +10,7 @@ GitHub Actions runs CodeQL static analysis and Dependabot proposes dependency an
 
 ## Deployment
 
-- Set `OPENTRUST_ENV=production` and three independent secrets of at least 32 characters: `OPENTRUST_API_KEY`, `OPENTRUST_READ_API_KEY`, and `OPENTRUST_ADMIN_KEY`.
+- Set `OPENTRUST_ENV=production` and four independent secrets of at least 32 ASCII characters: `OPENTRUST_API_KEY`, `OPENTRUST_READ_API_KEY`, `OPENTRUST_ADMIN_KEY`, and `OPENTRUST_AUDIT_SIGNING_KEY`. Keep the audit-signing key outside the database host where possible.
 - Never enable `OPENTRUST_ALLOW_INSECURE_WRITES` in production.
 - Production mode disables Swagger, ReDoc and OpenAPI endpoints.
 
