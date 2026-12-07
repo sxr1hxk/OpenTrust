@@ -53,7 +53,8 @@ Set `OPENTRUST_URL`, `OPENTRUST_API_KEY`, and (when read auth is enabled) `OPENT
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /healthz` | Health check |
+| `GET /healthz` | Process liveness check |
+| `GET /readyz` | Database readiness check |
 | `POST /v1/indicators` | Add evidence (API key required by default) |
 | `POST /v1/indicators/batch` | Add up to 100 indicators |
 | `GET /v1/indicators` | List indicators |

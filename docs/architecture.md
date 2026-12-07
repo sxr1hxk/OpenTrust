@@ -21,4 +21,4 @@ An indicator is unique by normalized (type,value). Each report appends evidence 
 
 ## Current limitations
 
-Single-node SQLite, no tenant/user model, no deletion or retention API, no external feed ingestion and no relationship graph. These are explicit roadmap items, not claimed features.
+Single-node SQLite with schema version 1 tracked in `PRAGMA user_version`; schema changes must be delivered as explicit forward migrations. No tenant/user model, no deletion or retention API, no external feed ingestion and no relationship graph. These are explicit roadmap items, not claimed features.
