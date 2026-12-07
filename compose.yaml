@@ -1,0 +1,14 @@
+services:
+  opentrust:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      OPENTRUST_DATABASE: /data/opentrust.db
+      OPENTRUST_API_KEY: ${OPENTRUST_API_KEY:?Set OPENTRUST_API_KEY}
+      OPENTRUST_ADMIN_KEY: ${OPENTRUST_ADMIN_KEY:-}
+    volumes:
+      - opentrust-data:/data
+    restart: unless-stopped
+volumes:
+  opentrust-data:
