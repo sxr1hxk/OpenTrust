@@ -244,6 +244,8 @@ The restore script stops and restarts the service. Keep backups off the applicat
 | `OPENTRUST_API_KEY` | Write API key |
 | `OPENTRUST_READ_API_KEY` | Read API key |
 | `OPENTRUST_ADMIN_KEY` | Separate admin API key |
+| `OPENTRUST_FEED_KEYS` | Optional JSON map of feed IDs to independent write secrets |
+| `OPENTRUST_TRUSTED_SOURCES` | Optional comma-separated feed IDs eligible for trusted-source weighting |
 | `OPENTRUST_ENV` | Set to `production` to enable strict production checks |
 | `OPENTRUST_ALLOW_INSECURE_WRITES` | Local-only development bypass; never enable in production |
 | `OPENTRUST_URL` | Base URL used by the CLI (default: localhost) |
