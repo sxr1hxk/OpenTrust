@@ -20,6 +20,7 @@ def test_checkpoint_scripts_read_admin_key_from_dotenv(tmp_path):
 
     env = os.environ.copy()
     env.pop("OPENTRUST_ADMIN_KEY", None)
+    env.pop("OPENTRUST_URL", None)
     env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
     env["CURL_LOG"] = str(curl_log)
     scripts = Path(__file__).resolve().parents[1] / "scripts"
