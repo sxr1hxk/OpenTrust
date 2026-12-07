@@ -97,7 +97,7 @@ jobs:
           import sqlite3
           import sys
           connection = sqlite3.connect(sys.argv[1])
-          assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
+          assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
           assert connection.execute(
               "SELECT COUNT(*) FROM indicators WHERE value='backup-test.invalid'"
           ).fetchone()[0] == 1
