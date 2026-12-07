@@ -47,6 +47,18 @@ class IndicatorIn(BaseModel):
         return cleaned
 
 
+class AuditCheckpointIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: int = Field(ge=4, le=4)
+    event_id: int = Field(ge=0)
+    event_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    integrity: dict[str, bool | int | None]
+    generated_at: str = Field(min_length=1, max_length=64)
+    algorithm: str = Field(pattern="^HMAC-SHA256$")
+    signature: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 def get_store(request: Request) -> Store:
     return request.app.state.store
 
