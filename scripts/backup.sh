@@ -9,17 +9,25 @@ if [ -z "$container" ]; then
   exit 1
 fi
 
-# SQLite's online backup API produces a consistent snapshot even while writes occur.
+# Store the temporary snapshot on the persistent volume, then copy it to the host.
+backup_file="/data/.opentrust-backup-$stamp-$$.db"
+cleanup() {
+  docker compose exec -T opentrust rm -f "$backup_file" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
 docker compose exec -T opentrust python -c '
 import sqlite3
+import sys
+
 source = sqlite3.connect("/data/opentrust.db")
-target = sqlite3.connect("/tmp/opentrust-backup.db")
+target = sqlite3.connect(sys.argv[1])
 try:
     source.backup(target)
 finally:
     target.close()
     source.close()
-'
-docker cp "$container:/tmp/opentrust-backup.db" "backups/opentrust-$stamp.db"
-docker compose exec -T opentrust rm -f /tmp/opentrust-backup.db
+' "$backup_file"
+
+docker cp "$container:$backup_file" "backups/opentrust-$stamp.db"
 echo "Backup created: backups/opentrust-$stamp.db"
