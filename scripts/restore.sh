@@ -25,7 +25,7 @@ source = sqlite3.connect("/tmp/opentrust-restore.db")
 try:
     integrity = source.execute("PRAGMA integrity_check").fetchone()[0]
     version = source.execute("PRAGMA user_version").fetchone()[0]
-    if integrity != "ok" or version != 1:
+    if integrity != "ok" or version != 2:
         raise SystemExit("Backup is corrupt or has an unsupported schema version")
     target_path = "/data/opentrust.db"
     for suffix in ("-wal", "-shm"):
