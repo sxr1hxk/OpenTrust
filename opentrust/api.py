@@ -151,13 +151,25 @@ def read_key(x_api_key: str | None = Header(default=None)) -> None:
     expected = os.getenv("OPENTRUST_READ_API_KEY")
     if not expected and not _production():
         return
-    if not expected or not x_api_key or not hmac.compare_digest(x_api_key, expected):
+    if (
+        not expected
+        or not x_api_key
+        or not expected.isascii()
+        or not x_api_key.isascii()
+        or not hmac.compare_digest(x_api_key, expected)
+    ):
         raise HTTPException(status_code=401, detail="invalid or missing read API key")
 
 
 def admin_key(x_admin_key: str | None = Header(default=None)) -> None:
     expected = os.getenv("OPENTRUST_ADMIN_KEY")
-    if not expected or not x_admin_key or not hmac.compare_digest(x_admin_key, expected):
+    if (
+        not expected
+        or not x_admin_key
+        or not expected.isascii()
+        or not x_admin_key.isascii()
+        or not hmac.compare_digest(x_admin_key, expected)
+    ):
         raise HTTPException(status_code=403, detail="admin access not configured or denied")
 
 
