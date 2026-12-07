@@ -268,6 +268,7 @@ The restore script stops and restarts the service. Keep backups off the applicat
 | `OPENTRUST_RATE_LIMIT_REQUESTS` | Maximum requests per client per window (default: 120) |
 | `OPENTRUST_RATE_LIMIT_WINDOW_SECONDS` | Sliding-window duration in seconds (default: 60) |
 | `OPENTRUST_RATE_LIMIT_MAX_CLIENTS` | Maximum client buckets held in memory (default: 10000) |
+| `OPENTRUST_BACKUP_RETENTION` | Number of local backups retained by `scripts/backup.sh` (default: 30) |
 | `OPENTRUST_ENV` | Set to `production` to enable strict production checks |
 | `OPENTRUST_ALLOW_INSECURE_WRITES` | Local-only development bypass; never enable in production |
 | `OPENTRUST_URL` | Base URL used by the CLI (default: localhost) |
