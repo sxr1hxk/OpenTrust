@@ -22,3 +22,10 @@ def test_rate_limiter_rejects_invalid_settings():
 
     with pytest.raises(ValueError, match="positive integers"):
         RateLimiter(limit=0)
+
+
+def test_rate_limiter_rejects_unbounded_settings():
+    import pytest
+
+    with pytest.raises(ValueError, match="supported bounds"):
+        RateLimiter(limit=10_001)
