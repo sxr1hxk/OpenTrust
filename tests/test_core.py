@@ -130,10 +130,12 @@ def test_audit_chain_is_valid_and_events_are_append_only(tmp_path):
     path = tmp_path / "audit.db"
     store = Store(str(path))
     store.upsert("domain", "example.com", "manual", 0.7, [], actor="key:0123456789abcdef")
+    store.upsert("domain", "second.example", "feed", 0.8, [], actor="key:0123456789abcdef")
     result = store.audit_log(10)
-    assert result["integrity"] == {"valid": True, "checked": 1, "failed_event_id": None}
+    assert result["integrity"] == {"valid": True, "checked": 2, "failed_event_id": None}
     assert result["events"][0]["event_type"] == "indicator.evidence_added"
     assert result["events"][0]["actor"] == "key:0123456789abcdef"
+    assert result["events"][1]["previous_hash"] == result["events"][0]["event_hash"]
     assert "value_sha256" in result["events"][0]["details"]
     assert "example.com" not in str(result["events"][0]["details"])
     with sqlite3.connect(path) as db:
