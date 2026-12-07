@@ -441,7 +441,7 @@ def create_managed_api_key(
 
 
 @app.get("/admin/api-keys")
-def list_managed_api_keys(request: Request, actor: str = Depends(admin_key)):
+def list_managed_api_keys(request: Request, _actor: str = Depends(admin_key)):
     return {"items": request.app.state.store.list_api_keys()}
 
 
