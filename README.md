@@ -253,6 +253,9 @@ The restore script stops and restarts the service. Keep backups off the applicat
 | `OPENTRUST_RATE_LIMIT_REQUESTS` | Maximum requests per client per window (default: 120) |
 | `OPENTRUST_RATE_LIMIT_WINDOW_SECONDS` | Sliding-window duration in seconds (default: 60) |
 | `OPENTRUST_RATE_LIMIT_MAX_CLIENTS` | Maximum client buckets held in memory (default: 10000) |
+| `OPENTRUST_ENV` | Set to `production` to enable strict production checks |
+| `OPENTRUST_ALLOW_INSECURE_WRITES` | Local-only development bypass; never enable in production |
+| `OPENTRUST_URL` | Base URL used by the CLI (default: localhost) |
 
 Example `.env` configuration for one authenticated feed:
 
@@ -262,9 +265,6 @@ OPENTRUST_TRUSTED_SOURCES=vendor-a
 ```
 
 Generate a separate high-entropy secret for every feed. Only list feeds in `OPENTRUST_TRUSTED_SOURCES` after you have reviewed and chosen to trust them.
-| `OPENTRUST_ENV` | Set to `production` to enable strict production checks |
-| `OPENTRUST_ALLOW_INSECURE_WRITES` | Local-only development bypass; never enable in production |
-| `OPENTRUST_URL` | Base URL used by the CLI (default: localhost) |
 
 ## Development and tests
 
@@ -289,7 +289,7 @@ Areas for future development include:
 - Shared/distributed rate-limit state for multi-worker and multi-instance deployments.
 - More enrichment sources, STIX/MISP interoperability, and relationship/correlation views.
 - Indicator expiration, retention policies, and lifecycle management.
-- Built-in rate limiting, externally anchored audit checkpoints, audit retention controls, metrics, and alerting.
+- Externally anchored audit checkpoints and configurable audit retention controls.
 - Load testing, disaster-recovery exercises, and independent security assessment.
 
 ## Documentation
