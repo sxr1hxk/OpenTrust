@@ -211,6 +211,18 @@ def test_feed_key_binds_evidence_source_and_actor(client, monkeypatch):
     )
     assert mismatch.status_code == 403
 
+    batch = client.post(
+        "/v1/indicators/batch",
+        json=[
+            {"type": "domain", "value": "wrong-feed.invalid", "source": "attacker"},
+            {"type": "domain", "value": "valid-feed.invalid", "source": "verified-feed"},
+        ],
+        headers={"X-API-Key": feed_key},
+    )
+    assert batch.status_code == 200
+    assert batch.json()["accepted"] == 1
+    assert batch.json()["rejected"] == 1
+
     audit = client.get("/admin/audit", headers={"X-Admin-Key": admin_key}).json()
     assert audit["integrity"]["valid"] is True
     assert audit["events"][0]["actor"] == "feed:verified-feed"
