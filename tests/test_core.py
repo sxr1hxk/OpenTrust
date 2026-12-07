@@ -189,7 +189,7 @@ def test_schema_v1_is_migrated_to_v4(tmp_path):
         db.execute("PRAGMA user_version=1")
     migrated = Store(str(path))
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
         assert db.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='audit_events'"
         ).fetchone()[0] == "audit_events"
