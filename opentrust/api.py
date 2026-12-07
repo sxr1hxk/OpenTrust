@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+from datetime import UTC, datetime
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -88,7 +89,12 @@ def _validate_production_config() -> None:
         return
     if os.getenv("OPENTRUST_ALLOW_INSECURE_WRITES", "").strip().casefold() in {"1", "true", "yes"}:
         raise RuntimeError("OPENTRUST_ALLOW_INSECURE_WRITES is forbidden in production")
-    names = ("OPENTRUST_API_KEY", "OPENTRUST_READ_API_KEY", "OPENTRUST_ADMIN_KEY")
+    names = (
+        "OPENTRUST_API_KEY",
+        "OPENTRUST_READ_API_KEY",
+        "OPENTRUST_ADMIN_KEY",
+        "OPENTRUST_AUDIT_SIGNING_KEY",
+    )
     values = [os.getenv(name, "") for name in names]
     if any(
         len(value) < 32
@@ -97,7 +103,10 @@ def _validate_production_config() -> None:
         or any(char.isspace() for char in value)
         for value in values
     ):
-        raise RuntimeError("production requires API, read and admin keys of at least 32 characters with no whitespace")
+        raise RuntimeError(
+            "production requires API, read, admin and audit-signing keys of at least 32 "
+            "ASCII characters with no whitespace"
+        )
     placeholders = ("replace", "change", "your", "example", "placeholder")
     if any(len(set(value)) < 12 or value.casefold().startswith(placeholders) for value in values):
         raise RuntimeError("production secrets must be high-entropy values, not placeholders")
@@ -111,7 +120,7 @@ def _validate_production_config() -> None:
     ):
         raise RuntimeError("production feed secrets must be high-entropy values of at least 32 characters")
     if len(set(values + feed_values)) != len(values) + len(feed_values):
-        raise RuntimeError("production API, read, admin and feed keys must be distinct")
+        raise RuntimeError("production API, read, admin, audit-signing and feed keys must be distinct")
     trusted_sources = {
         source.strip().casefold()
         for source in os.getenv("OPENTRUST_TRUSTED_SOURCES", "").split(",")
@@ -327,3 +336,53 @@ def metrics(request: Request):
         content=request.app.state.metrics.render(),
         media_type="text/plain; version=0.0.4",
     )
+
+
+
+def _audit_checkpoint_bytes(payload: dict) -> bytes:
+    return json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+
+
+@app.get("/admin/audit/checkpoint", dependencies=[Depends(admin_key)])
+def create_audit_checkpoint(database: Store = Depends(get_store)):
+    signing_key = os.getenv("OPENTRUST_AUDIT_SIGNING_KEY", "")
+    if len(signing_key) < 32 or not signing_key.isascii():
+        raise HTTPException(status_code=503, detail="audit checkpoint signing is not configured")
+    checkpoint = database.audit_checkpoint()
+    if not checkpoint["integrity"]["valid"]:
+        raise HTTPException(status_code=409, detail="cannot checkpoint an invalid audit chain")
+    payload = checkpoint | {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "algorithm": "HMAC-SHA256",
+    }
+    signature = hmac.new(
+        signing_key.encode("ascii"), _audit_checkpoint_bytes(payload), hashlib.sha256
+    ).hexdigest()
+    return payload | {"signature": signature}
+
+
+@app.post("/admin/audit/checkpoint/verify", dependencies=[Depends(admin_key)])
+def verify_audit_checkpoint(
+    checkpoint: AuditCheckpointIn,
+    database: Store = Depends(get_store),
+):
+    signing_key = os.getenv("OPENTRUST_AUDIT_SIGNING_KEY", "")
+    if len(signing_key) < 32 or not signing_key.isascii():
+        raise HTTPException(status_code=503, detail="audit checkpoint signing is not configured")
+    payload = checkpoint.model_dump(exclude={"signature"})
+    expected_signature = hmac.new(
+        signing_key.encode("ascii"), _audit_checkpoint_bytes(payload), hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(checkpoint.signature, expected_signature):
+        raise HTTPException(status_code=400, detail="invalid audit checkpoint signature")
+    integrity = database.verify_audit_chain()
+    present = database.audit_checkpoint_matches(checkpoint.event_id, checkpoint.event_hash)
+    return {
+        "signature_valid": True,
+        "checkpoint_present": present,
+        "chain_valid": integrity["valid"],
+        "matches": present and integrity["valid"],
+        "integrity": integrity,
+    }
