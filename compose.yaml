@@ -12,6 +12,7 @@ services:
       OPENTRUST_API_KEY: ${OPENTRUST_API_KEY:?Set a unique write API key in the environment}
       OPENTRUST_READ_API_KEY: ${OPENTRUST_READ_API_KEY:?Set a unique read API key in the environment}
       OPENTRUST_ADMIN_KEY: ${OPENTRUST_ADMIN_KEY:?Set a unique admin API key in the environment}
+      OPENTRUST_AUDIT_SIGNING_KEY: ${OPENTRUST_AUDIT_SIGNING_KEY:?Set a unique audit signing key in the environment}
       OPENTRUST_FEED_KEYS: ${OPENTRUST_FEED_KEYS:-}
       OPENTRUST_TRUSTED_SOURCES: ${OPENTRUST_TRUSTED_SOURCES:-}
       OPENTRUST_RATE_LIMIT_REQUESTS: ${OPENTRUST_RATE_LIMIT_REQUESTS:-120}
