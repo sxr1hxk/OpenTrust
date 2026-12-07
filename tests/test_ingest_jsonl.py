@@ -99,6 +99,7 @@ def test_jsonl_ingestor_rejects_source_spoofing_before_sending(tmp_path):
     script = Path(__file__).resolve().parents[1] / "scripts" / "ingest-jsonl.py"
     env = os.environ.copy()
     env.pop("OPENTRUST_API_KEY", None)
+    env.pop("OPENTRUST_URL", None)
     env["OPENTRUST_FEED_API_KEY"] = "test-feed-secret"
     result = subprocess.run(
         [
@@ -124,6 +125,7 @@ def test_jsonl_ingestor_requires_feed_key(tmp_path):
     script = Path(__file__).resolve().parents[1] / "scripts" / "ingest-jsonl.py"
     env = os.environ.copy()
     env.pop("OPENTRUST_API_KEY", None)
+    env.pop("OPENTRUST_URL", None)
     env.pop("OPENTRUST_FEED_API_KEY", None)
     result = subprocess.run(
         [sys.executable, str(script), "--source", "vendor-a", "--file", str(feed)],
