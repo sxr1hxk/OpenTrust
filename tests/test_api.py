@@ -10,6 +10,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENTRUST_API_KEY", raising=False)
     monkeypatch.delenv("OPENTRUST_ADMIN_KEY", raising=False)
     monkeypatch.delenv("OPENTRUST_READ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENTRUST_AUDIT_SIGNING_KEY", raising=False)
     monkeypatch.delenv("OPENTRUST_FEED_KEYS", raising=False)
     monkeypatch.delenv("OPENTRUST_TRUSTED_SOURCES", raising=False)
     monkeypatch.delenv("OPENTRUST_ENV", raising=False)
@@ -40,6 +41,7 @@ def test_production_configuration_fails_closed(client, monkeypatch):
     monkeypatch.setenv("OPENTRUST_API_KEY", "a1b2c3d4e5f60789" * 3)
     monkeypatch.setenv("OPENTRUST_READ_API_KEY", "b2c3d4e5f60789a1" * 3)
     monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c3d4e5f60789a1b2" * 3)
+    monkeypatch.setenv("OPENTRUST_AUDIT_SIGNING_KEY", "d4e5f60789a1b2c3" * 3)
     _validate_production_config()
     monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "b2c3d4e5f60789a1" * 3)
     with pytest.raises(RuntimeError, match="distinct"):
@@ -250,6 +252,7 @@ def test_production_feed_credentials_must_be_valid_and_trusted_sources_configure
     monkeypatch.setenv("OPENTRUST_API_KEY", "a1b2c3d4e5f60789" * 3)
     monkeypatch.setenv("OPENTRUST_READ_API_KEY", "b2c3d4e5f60789a1" * 3)
     monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "c3d4e5f60789a1b2" * 3)
+    monkeypatch.setenv("OPENTRUST_AUDIT_SIGNING_KEY", "d4e5f60789a1b2c3" * 3)
     monkeypatch.setenv("OPENTRUST_FEED_KEYS", '{"verified-feed":"short"}')
     with pytest.raises(RuntimeError, match="feed secrets"):
         _validate_production_config()
@@ -288,3 +291,57 @@ def test_metrics_endpoint_requires_admin_and_exposes_request_metrics(client, mon
     assert response.headers["content-type"].startswith("text/plain")
     assert "opentrust_http_requests_total" in response.text
     assert '/healthz' in response.text
+
+
+
+def test_signed_audit_checkpoint_detects_database_rollback(client, monkeypatch):
+    import sqlite3
+
+    signing_key = "checkpoint-signing-secret-0123456789-abcdefghijklmnopqrstuvwxyz"
+    admin_key = "checkpoint-admin-secret"
+    monkeypatch.setenv("OPENTRUST_AUDIT_SIGNING_KEY", signing_key)
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", admin_key)
+    created = client.post(
+        "/v1/indicators",
+        json={"type": "domain", "value": "checkpoint.invalid", "source": "test"},
+    )
+    assert created.status_code == 201
+
+    headers = {"X-Admin-Key": admin_key}
+    checkpoint_response = client.get("/admin/audit/checkpoint", headers=headers)
+    assert checkpoint_response.status_code == 200
+    checkpoint = checkpoint_response.json()
+    assert checkpoint["algorithm"] == "HMAC-SHA256"
+    assert len(checkpoint["signature"]) == 64
+
+    verified = client.post(
+        "/admin/audit/checkpoint/verify", json=checkpoint, headers=headers
+    )
+    assert verified.status_code == 200
+    assert verified.json()["matches"] is True
+
+    forged = checkpoint | {"event_hash": "0" * 64}
+    assert client.post(
+        "/admin/audit/checkpoint/verify", json=forged, headers=headers
+    ).status_code == 400
+
+    database_path = client.app.state.store.path
+    with sqlite3.connect(database_path) as db:
+        db.execute("DROP TRIGGER audit_events_no_delete")
+        db.execute("DELETE FROM audit_events")
+    rolled_back = client.post(
+        "/admin/audit/checkpoint/verify", json=checkpoint, headers=headers
+    )
+    assert rolled_back.status_code == 200
+    assert rolled_back.json()["signature_valid"] is True
+    assert rolled_back.json()["checkpoint_present"] is False
+    assert rolled_back.json()["matches"] is False
+
+
+def test_signed_audit_checkpoint_requires_signing_secret(client, monkeypatch):
+    monkeypatch.setenv("OPENTRUST_ADMIN_KEY", "checkpoint-admin-secret")
+    monkeypatch.delenv("OPENTRUST_AUDIT_SIGNING_KEY", raising=False)
+    response = client.get(
+        "/admin/audit/checkpoint", headers={"X-Admin-Key": "checkpoint-admin-secret"}
+    )
+    assert response.status_code == 503
